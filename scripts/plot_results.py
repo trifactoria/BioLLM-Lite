@@ -73,15 +73,16 @@ def advantages_over_baseline(rows: list[dict[str, object]]) -> list[float]:
     return [-float(row["mean_advantage_vs_baseline"]) for row in rows]
 
 
-def best_biomlp_index(rows: list[dict[str, object]], values: list[float]) -> int | None:
+def best_biomlp_indexes(rows: list[dict[str, object]], values: list[float]) -> list[int]:
     candidates = [
         index
         for index, row in enumerate(rows)
         if str(row["config_name"]) in {"post_mlp", "pre_down_proj"}
     ]
     if not candidates:
-        return None
-    return max(candidates, key=lambda index: values[index])
+        return []
+    best_value = max(values[index] for index in candidates)
+    return [index for index in candidates if values[index] == best_value]
 
 
 def make_friendly_bar_chart(
@@ -93,6 +94,7 @@ def make_friendly_bar_chart(
     ylabel: str,
     output_path: Path,
     ylim_top: float | None = None,
+    annotate_best: bool = True,
 ) -> Path:
     import matplotlib
 
@@ -103,18 +105,36 @@ def make_friendly_bar_chart(
 
     fig, ax = plt.subplots(figsize=(11, 6))
     bars = ax.bar(labels, values, color="#dbeafe", edgecolor="#1f2937", linewidth=0.8)
-    best_index = best_biomlp_index(rows, values)
-    if best_index is not None:
+    best_indexes = best_biomlp_indexes(rows, values)
+    for best_index in best_indexes:
         bars[best_index].set_hatch("///")
+    if annotate_best and len(best_indexes) == 1:
+        best_index = best_indexes[0]
         ax.annotate(
             "Best BioMLP",
-            xy=(bars[best_index].get_x() + bars[best_index].get_width() / 2, values[best_index]),
+            xy=(
+                bars[best_index].get_x() + bars[best_index].get_width() / 2,
+                values[best_index],
+            ),
             xytext=(0, 12),
             textcoords="offset points",
             ha="center",
             fontsize=9,
             arrowprops={"arrowstyle": "->", "linewidth": 0.8},
         )
+    elif annotate_best and len(best_indexes) > 1:
+        for best_index in best_indexes:
+            ax.annotate(
+                "Tied",
+                xy=(
+                    bars[best_index].get_x() + bars[best_index].get_width() / 2,
+                    values[best_index],
+                ),
+                xytext=(0, 10),
+                textcoords="offset points",
+                ha="center",
+                fontsize=9,
+            )
 
     ax.axhline(0.0, color="#333333", linewidth=0.8)
     ax.set_title(f"{title}\nHigher is better.", pad=14)
@@ -201,6 +221,7 @@ def generate_charts(
             ylabel="Seeds better than baseline",
             output_path=asset_dir / "seed_win_rate.png",
             ylim_top=max(chart_values(rows, "win_count_vs_baseline")) + 1,
+            annotate_best=True,
         ),
     ]
 

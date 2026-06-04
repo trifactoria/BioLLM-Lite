@@ -5,3 +5,4 @@ datasets
 pytest
 numpy
 matplotlib
+gradio

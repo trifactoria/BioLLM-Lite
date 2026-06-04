@@ -1,0 +1,53 @@
+# BioLLM Lite Demo
+
+The local demo compares generation from the baseline SmolLM2 model against a
+BioMLP-patched copy.
+
+## Run
+
+First make sure the model is cached locally:
+
+```bash
+python experiments/download_model.py
+```
+
+Then launch the demo:
+
+```bash
+python demo/app.py --local-files-only --cache-dir models/hf
+```
+
+Open the local Gradio URL printed by the command, usually:
+
+```text
+http://127.0.0.1:7860
+```
+
+## Screenshot
+
+Screenshot placeholder: add a captured Gradio screenshot here after launching
+the local app.
+
+## What The Demo Shows
+
+The app loads the baseline model and generates from the user prompt. It also
+loads a second copy, patches selected MLP layers with BioMLP, and generates from
+the same prompt. Generation is deterministic and short by default, and the app
+shows completions rather than the full echoed prompt when possible.
+
+Supported demo patch modes:
+
+- `pre_down_proj`: BioMLP inside the MLP expansion before `down_proj`
+- `post_mlp`: BioMLP after the original MLP output
+
+## Important Caveat
+
+This is an experimental runtime patch for local inspection. It is not a
+production LLM, not an Ollama export, and not a standard architecture-compatible
+model artifact. The patched behavior exists because Python code modifies the
+PyTorch model at runtime.
+
+This demo is not proof of model quality. It compares raw baseline and raw
+patched runtime behavior only. The current evidence for BioMLP comes from the
+fixed-eval tiny fine-tuning benchmark, not from this untrained generation demo.
+For the current evidence, see `docs/results.md`.

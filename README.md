@@ -20,6 +20,18 @@ Regenerate result charts from the latest experiment outputs:
 python scripts/plot_results.py
 ```
 
+## Demo
+
+Launch the local Gradio demo:
+
+```bash
+python demo/app.py --local-files-only --cache-dir models/hf
+```
+
+The demo compares raw runtime patch behavior only. The benchmark evidence comes
+from fixed-eval tiny fine-tuning runs, not from a trained checkpoint loaded by
+the demo. See `docs/demo.md` for details.
+
 ## Milestones
 
 Milestone 1 implemented `IBNNLayer` in PyTorch. The layer preserves tensor

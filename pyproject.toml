@@ -15,6 +15,7 @@ dependencies = [
   "pytest",
   "numpy",
   "matplotlib",
+  "gradio",
 ]
 
 [tool.setuptools.packages.find]
