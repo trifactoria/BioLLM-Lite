@@ -52,6 +52,12 @@ ABLATION_CONFIGS = [
 
 SUMMARY_FIELDS = [
     "config_name",
+    # Primary quality metric: final held-out eval loss (lower is better).
+    "mean_final_eval_loss",
+    "std_final_eval_loss",
+    "final_loss_win_count_vs_baseline",
+    "mean_final_eval_loss_advantage_vs_baseline",
+    # Secondary diagnostic metric: eval-loss delta (improvement from start).
     "mean_eval_delta",
     "std_eval_delta",
     "win_count_vs_baseline",
@@ -82,9 +88,34 @@ def parse_args() -> argparse.Namespace:
 def summarize_ablation(
     *,
     config_name: str,
+    final_losses: list[float],
+    baseline_final_losses: list[float],
     eval_deltas: list[float],
     baseline_eval_deltas: list[float],
 ) -> dict[str, object]:
+    # Primary metric: final held-out eval loss. Advantage is positive when this
+    # config reaches a lower final loss than the baseline on the same seed.
+    final_advantages = [
+        baseline_final - final
+        for final, baseline_final in zip(
+            final_losses,
+            baseline_final_losses,
+            strict=True,
+        )
+    ]
+    final_loss_win_count = sum(
+        1
+        for final, baseline_final in zip(
+            final_losses,
+            baseline_final_losses,
+            strict=True,
+        )
+        if final < baseline_final
+    )
+
+    # Secondary metric: eval-loss delta (improvement from each run's own start).
+    # The patch shifts the starting loss, so a larger drop does not imply a
+    # lower final loss; this is kept for diagnosis only.
     advantages = [
         delta - baseline_delta
         for delta, baseline_delta in zip(
@@ -104,6 +135,10 @@ def summarize_ablation(
     )
     return {
         "config_name": config_name,
+        "mean_final_eval_loss": mean(final_losses),
+        "std_final_eval_loss": population_std(final_losses),
+        "final_loss_win_count_vs_baseline": final_loss_win_count,
+        "mean_final_eval_loss_advantage_vs_baseline": mean(final_advantages),
         "mean_eval_delta": mean(eval_deltas),
         "std_eval_delta": population_std(eval_deltas),
         "win_count_vs_baseline": win_count,
@@ -146,6 +181,9 @@ def main() -> None:
     deltas_by_config: dict[str, list[float]] = {
         str(config["config_name"]): [] for config in ABLATION_CONFIGS
     }
+    finals_by_config: dict[str, list[float]] = {
+        str(config["config_name"]): [] for config in ABLATION_CONFIGS
+    }
 
     for seed in seeds:
         for ablation_config in ABLATION_CONFIGS:
@@ -168,6 +206,7 @@ def main() -> None:
             )
             metrics, metrics_path = run_tiny_finetune(config)
             deltas_by_config[config_name].append(float(metrics["eval_loss_delta"]))
+            finals_by_config[config_name].append(float(metrics["final_eval_loss"]))
             runs.append(
                 {
                     "seed": seed,
@@ -178,9 +217,12 @@ def main() -> None:
             )
 
     baseline_deltas = deltas_by_config["baseline"]
+    baseline_finals = finals_by_config["baseline"]
     summary_rows = [
         summarize_ablation(
             config_name=str(config["config_name"]),
+            final_losses=finals_by_config[str(config["config_name"])],
+            baseline_final_losses=baseline_finals,
             eval_deltas=deltas_by_config[str(config["config_name"])],
             baseline_eval_deltas=baseline_deltas,
         )
@@ -194,11 +236,11 @@ def main() -> None:
         output_dir=args.output_dir,
         timestamp=timestamp,
     )
-    best = min(summary_rows, key=lambda row: float(row["mean_eval_delta"]))
+    best = min(summary_rows, key=lambda row: float(row["mean_final_eval_loss"]))
 
     print(f"ablation csv saved: {csv_path}")
     print(f"ablation json saved: {json_path}")
-    print(f"best config by mean_eval_delta: {best['config_name']}")
+    print(f"best config by mean_final_eval_loss (primary): {best['config_name']}")
 
 
 if __name__ == "__main__":

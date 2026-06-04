@@ -3,19 +3,25 @@
 Experimental BioMLP/IBNN patches for tiny transformer language models.
 
 BioLLM Lite patches selected SmolLM2 MLP layers at runtime and tests whether an
-IBNN-style transformation helps tiny local adaptation. The current best result
-is `pre_down_proj`, which inserts BioMLP inside the MLP expansion before
-`down_proj`.
+IBNN-style transformation helps tiny local adaptation. This is an exploratory
+project: so far the patch has **not** shown a reliable improvement on the metric
+that matters (final held-out eval loss), and the earlier "wins" turned out to be
+an artifact of a biased delta metric. See `docs/results.md` for the honest
+breakdown.
 
 ## Results
 
 Current experiment results, interpretation, and generated charts are in
 `docs/results.md`.
 
-Plain-English takeaway: in the current tiny benchmark, BioMLP Inside MLP
-improved eval loss more than baseline and controls across 5/5 shuffled seeds.
-The stronger evaluation path is the dataset learning-curve benchmark, which
-uses a small public dataset slice and fixed held-out eval samples.
+Plain-English takeaway: when scored on **final** held-out eval loss (the metric
+that matters), the BioMLP patch does not currently beat the baseline. On the toy
+ablation the `pre_down_proj` mode is actually slightly worse, and on the
+TinyStories learning-curve benchmark BioMLP was worse by about +0.007. The "5/5
+seed wins" reported earlier were measured on eval-loss *delta* (how far loss
+dropped from each run's own start); because the patch raises the starting loss,
+a bigger drop there does not mean a lower final loss. Only `post_mlp` shows a
+small (~0.01), not-yet-significant edge on final loss in the toy ablation.
 
 Regenerate result charts:
 

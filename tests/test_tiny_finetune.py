@@ -7,6 +7,7 @@ import pytest
 from experiments.run_tiny_comparison import save_comparison
 from experiments.multiseed_compare import (
     aggregate_summary,
+    calculate_final_loss_win_count,
     calculate_win_count,
     parse_seeds,
 )
@@ -173,37 +174,55 @@ def test_write_sweep_summary_writes_csv_and_json(tmp_path) -> None:
 def test_multiseed_aggregation_math_and_win_count() -> None:
     seed_results = [
         {
-            "baseline": {"eval_loss_delta": -0.10},
-            "patched": {"eval_loss_delta": -0.20},
+            "baseline": {"eval_loss_delta": -0.10, "final_eval_loss": 2.0},
+            "patched": {"eval_loss_delta": -0.20, "final_eval_loss": 1.9},
         },
         {
-            "baseline": {"eval_loss_delta": -0.30},
-            "patched": {"eval_loss_delta": -0.25},
+            "baseline": {"eval_loss_delta": -0.30, "final_eval_loss": 2.5},
+            "patched": {"eval_loss_delta": -0.25, "final_eval_loss": 2.6},
         },
         {
-            "baseline": {"eval_loss_delta": -0.20},
-            "patched": {"eval_loss_delta": -0.40},
+            "baseline": {"eval_loss_delta": -0.20, "final_eval_loss": 2.2},
+            "patched": {"eval_loss_delta": -0.40, "final_eval_loss": 2.0},
         },
     ]
 
     summary = aggregate_summary(seed_results)
 
+    # Primary metric: final eval loss.
+    assert calculate_final_loss_win_count(seed_results) == 2
+    assert summary["baseline_mean_final_eval_loss"] == pytest.approx(2.2333333333)
+    assert summary["patched_mean_final_eval_loss"] == pytest.approx(2.1666666666)
+    assert summary["final_eval_loss_advantage_vs_baseline"] == pytest.approx(
+        0.0666666666
+    )
+    assert summary["final_loss_win_count_vs_baseline"] == 2
+    # Secondary metric: eval-loss delta.
     assert calculate_win_count(seed_results) == 2
     assert summary["baseline_mean_eval_loss_delta"] == pytest.approx(-0.2)
     assert summary["patched_mean_eval_loss_delta"] == pytest.approx(-0.2833333333)
     assert summary["patched_minus_baseline_mean_delta"] == pytest.approx(-0.0833333333)
-    assert summary["win_count"] == 2
+    assert summary["delta_win_count"] == 2
     assert summary["total_seeds"] == 3
 
 
 def test_ablation_summary_compares_against_baseline() -> None:
     row = summarize_ablation(
         config_name="pre_down_proj",
+        final_losses=[2.0, 2.1, 1.8],
+        baseline_final_losses=[2.1, 2.0, 2.0],
         eval_deltas=[-0.2, -0.1, -0.4],
         baseline_eval_deltas=[-0.1, -0.2, -0.3],
     )
 
     assert row["config_name"] == "pre_down_proj"
+    # Primary metric: final eval loss (lower is better).
+    assert row["mean_final_eval_loss"] == pytest.approx(1.9666666666)
+    assert row["final_loss_win_count_vs_baseline"] == 2
+    assert row["mean_final_eval_loss_advantage_vs_baseline"] == pytest.approx(
+        0.0666666666
+    )
+    # Secondary metric: eval-loss delta.
     assert row["mean_eval_delta"] == pytest.approx(-0.2333333333)
     assert row["win_count_vs_baseline"] == 2
     assert row["mean_advantage_vs_baseline"] == pytest.approx(-0.0333333333)

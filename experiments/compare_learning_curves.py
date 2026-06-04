@@ -92,17 +92,24 @@ def write_comparison_json(
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     comparison_path = output_path / f"learning_curve_comparison_{timestamp}.json"
+    baseline_final = float(baseline_metrics["final_eval_loss"])
+    biomlp_final = float(biomlp_metrics["final_eval_loss"])
     payload = {
         "timestamp": timestamp,
         "dataset": baseline_metrics["dataset"],
         "baseline_metrics_path": str(baseline_path),
         "biomlp_metrics_path": str(biomlp_path),
         "curve_csv_path": str(curve_csv_path),
-        "baseline_final_eval_loss": baseline_metrics["final_eval_loss"],
-        "biomlp_final_eval_loss": biomlp_metrics["final_eval_loss"],
-        "biomlp_minus_baseline_final_eval_loss": (
-            biomlp_metrics["final_eval_loss"] - baseline_metrics["final_eval_loss"]
-        ),
+        "baseline_initial_eval_loss": baseline_metrics["initial_eval_loss"],
+        "biomlp_initial_eval_loss": biomlp_metrics["initial_eval_loss"],
+        "baseline_final_eval_loss": baseline_final,
+        "biomlp_final_eval_loss": biomlp_final,
+        "baseline_eval_loss_delta": baseline_metrics["eval_loss_delta"],
+        "biomlp_eval_loss_delta": biomlp_metrics["eval_loss_delta"],
+        "biomlp_minus_baseline_final_eval_loss": biomlp_final - baseline_final,
+        # Positive advantage means BioMLP reached the lower (better) final loss.
+        "final_eval_loss_advantage_vs_baseline": baseline_final - biomlp_final,
+        "final_loss_win_count_vs_baseline": int(biomlp_final < baseline_final),
         "baseline": baseline_metrics,
         "biomlp": biomlp_metrics,
     }
@@ -158,8 +165,14 @@ def main() -> None:
     )
     print(f"curve csv saved: {csv_path}")
     print(f"comparison json saved: {comparison_path}")
-    print(f"baseline final eval loss: {baseline_metrics['final_eval_loss']:.6f}")
-    print(f"BioMLP final eval loss: {biomlp_metrics['final_eval_loss']:.6f}")
+    baseline_final = float(baseline_metrics["final_eval_loss"])
+    biomlp_final = float(biomlp_metrics["final_eval_loss"])
+    print(f"baseline final eval loss: {baseline_final:.6f}")
+    print(f"BioMLP final eval loss: {biomlp_final:.6f}")
+    print(
+        "final-loss advantage vs baseline (positive is better): "
+        f"{baseline_final - biomlp_final:.6f}"
+    )
 
 
 if __name__ == "__main__":

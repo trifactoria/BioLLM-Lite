@@ -81,7 +81,29 @@ def population_std(values: list[float]) -> float:
     return math.sqrt(variance)
 
 
+def calculate_final_loss_win_count(seed_results: list[dict[str, object]]) -> int:
+    """Count seeds where the patched model has the lower (better) final loss.
+
+    This is the primary quality metric: it compares the held-out eval loss the
+    two models actually reach, not how far each one dropped from its own start.
+    """
+
+    return sum(
+        1
+        for result in seed_results
+        if result["patched"]["final_eval_loss"]
+        < result["baseline"]["final_eval_loss"]
+    )
+
+
 def calculate_win_count(seed_results: list[dict[str, object]]) -> int:
+    """Count seeds where the patched model has the larger eval-loss drop.
+
+    This delta-based win count is a secondary, diagnostic metric only. The patch
+    shifts the model's starting loss, so a larger drop does not imply a lower
+    final loss; prefer ``calculate_final_loss_win_count``.
+    """
+
     return sum(
         1
         for result in seed_results
@@ -91,6 +113,18 @@ def calculate_win_count(seed_results: list[dict[str, object]]) -> int:
 
 
 def aggregate_summary(seed_results: list[dict[str, object]]) -> dict[str, object]:
+    baseline_finals = [
+        float(result["baseline"]["final_eval_loss"]) for result in seed_results
+    ]
+    patched_finals = [
+        float(result["patched"]["final_eval_loss"]) for result in seed_results
+    ]
+    # Advantage is positive when the patched model reaches a lower final loss.
+    final_advantages = [
+        baseline - patched
+        for baseline, patched in zip(baseline_finals, patched_finals, strict=True)
+    ]
+
     baseline_deltas = [
         float(result["baseline"]["eval_loss_delta"]) for result in seed_results
     ]
@@ -103,12 +137,22 @@ def aggregate_summary(seed_results: list[dict[str, object]]) -> dict[str, object
     ]
 
     return {
+        # Primary quality metric: final held-out eval loss.
+        "baseline_mean_final_eval_loss": mean(baseline_finals),
+        "baseline_std_final_eval_loss": population_std(baseline_finals),
+        "patched_mean_final_eval_loss": mean(patched_finals),
+        "patched_std_final_eval_loss": population_std(patched_finals),
+        "final_eval_loss_advantage_vs_baseline": mean(final_advantages),
+        "final_loss_win_count_vs_baseline": calculate_final_loss_win_count(
+            seed_results
+        ),
+        # Secondary diagnostic metric: eval-loss delta (improvement from start).
         "baseline_mean_eval_loss_delta": mean(baseline_deltas),
         "baseline_std_eval_loss_delta": population_std(baseline_deltas),
         "patched_mean_eval_loss_delta": mean(patched_deltas),
         "patched_std_eval_loss_delta": population_std(patched_deltas),
         "patched_minus_baseline_mean_delta": mean(paired_deltas),
-        "win_count": calculate_win_count(seed_results),
+        "delta_win_count": calculate_win_count(seed_results),
         "total_seeds": len(seed_results),
     }
 
@@ -230,6 +274,10 @@ def main() -> None:
                 "patched_metrics_path": str(patched_path),
                 "baseline": baseline_metrics,
                 "patched": patched_metrics,
+                "final_eval_loss_advantage_vs_baseline": (
+                    baseline_metrics["final_eval_loss"]
+                    - patched_metrics["final_eval_loss"]
+                ),
                 "patched_minus_baseline_eval_delta": (
                     patched_metrics["eval_loss_delta"]
                     - baseline_metrics["eval_loss_delta"]
@@ -249,15 +297,32 @@ def main() -> None:
 
     print(f"multiseed csv saved: {csv_path}")
     print(f"multiseed json saved: {json_path}")
+    print("primary metric (final eval loss, lower is better):")
     print(
-        "baseline mean eval delta: "
-        f"{summary['baseline_mean_eval_loss_delta']:.6f}"
+        "  baseline mean final eval loss: "
+        f"{summary['baseline_mean_final_eval_loss']:.6f}"
     )
     print(
-        "patched mean eval delta: "
+        "  patched mean final eval loss:  "
+        f"{summary['patched_mean_final_eval_loss']:.6f}"
+    )
+    print(
+        "  final-loss advantage vs baseline (positive is better): "
+        f"{summary['final_eval_loss_advantage_vs_baseline']:.6f}"
+    )
+    print(
+        "  final-loss win count: "
+        f"{summary['final_loss_win_count_vs_baseline']}/{summary['total_seeds']}"
+    )
+    print("secondary metric (eval-loss delta from each model's own start):")
+    print(
+        "  patched mean eval delta: "
         f"{summary['patched_mean_eval_loss_delta']:.6f}"
     )
-    print(f"win count: {summary['win_count']}/{summary['total_seeds']}")
+    print(
+        "  delta win count: "
+        f"{summary['delta_win_count']}/{summary['total_seeds']}"
+    )
 
 
 if __name__ == "__main__":

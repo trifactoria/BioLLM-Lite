@@ -69,6 +69,21 @@ def eval_loss_improvements(rows: list[dict[str, object]]) -> list[float]:
     return [-float(row["mean_eval_delta"]) for row in rows]
 
 
+def has_final_eval_loss(rows: list[dict[str, object]]) -> bool:
+    """Return True only if every row carries the primary final-loss metric.
+
+    Summaries written before final eval loss became the primary metric omit
+    this key; in that case the final-loss chart is skipped so older outputs
+    still plot.
+    """
+
+    return bool(rows) and all("mean_final_eval_loss" in row for row in rows)
+
+
+def final_eval_losses(rows: list[dict[str, object]]) -> list[float]:
+    return [float(row["mean_final_eval_loss"]) for row in rows]
+
+
 def advantages_over_baseline(rows: list[dict[str, object]]) -> list[float]:
     return [-float(row["mean_advantage_vs_baseline"]) for row in rows]
 
@@ -196,7 +211,22 @@ def generate_charts(
     rows = ablation_rows(ablation)
     labels = chart_labels(rows)
 
-    return [
+    charts = []
+    if has_final_eval_loss(rows):
+        # Primary metric: the final held-out eval loss each config reaches.
+        # Lower is better, so this uses the plain (non "higher is better") chart.
+        charts.append(
+            make_bar_chart(
+                labels=labels,
+                values=final_eval_losses(rows),
+                title="Final Eval Loss (lower is better)",
+                ylabel="Final held-out eval loss",
+                output_path=asset_dir / "final_eval_loss.png",
+                color="#bfdbfe",
+            )
+        )
+
+    charts.extend([
         make_friendly_bar_chart(
             rows=rows,
             labels=labels,
@@ -223,7 +253,8 @@ def generate_charts(
             ylim_top=max(chart_values(rows, "win_count_vs_baseline")) + 1,
             annotate_best=True,
         ),
-    ]
+    ])
+    return charts
 
 
 def main() -> None:
