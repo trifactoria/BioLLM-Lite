@@ -36,11 +36,44 @@ output = original_mlp.down_proj(hidden)
 return output
 ```
 
+Milestone 4 added an explicit local workflow for downloading models into a repo
+local cache directory, running experiments from cached files, saving patch
+metadata under `outputs/`, and documenting future Ollama export options.
+
 ## Model Cache
 
-Hugging Face model weights are downloaded by `transformers` and cached outside
-this repository, normally under `~/.cache/huggingface`. They are not committed
-to this repo.
+Hugging Face model weights can be downloaded by `transformers` into the default
+global cache, normally under `~/.cache/huggingface`, or into a repo-local cache
+with `--cache-dir models/hf`.
+
+The repo-local cache is useful for offline checks with `--local-files-only`.
+Model weights and experiment artifacts are ignored by git. Do not commit
+`models/`, `outputs/`, `checkpoints/`, `runs/`, `*.safetensors`, `*.bin`,
+`*.gguf`, `*.pt`, or `*.pth`.
+
+Download the default tiny model into `models/hf`:
+
+```bash
+python experiments/download_model.py
+```
+
+Run from local cached files only:
+
+```bash
+python experiments/smoke_test.py --local-files-only --cache-dir models/hf
+python experiments/smoke_test.py --patch --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf
+```
+
+Save metadata for a patched experiment:
+
+```bash
+python experiments/save_patched_metadata.py --patch-layers 0 --mode pre_down_proj
+```
+
+The metadata script does not save full model weights. The current patch uses a
+custom PyTorch runtime wrapper, so direct Ollama export is deferred until there
+is an adapter, bake-back, or custom-runtime strategy. See
+`docs/OLLAMA_EXPORT_PLAN.md`.
 
 ## Current Commands
 
@@ -60,6 +93,7 @@ Run the baseline smoke test:
 
 ```bash
 python experiments/smoke_test.py
+python experiments/smoke_test.py --local-files-only --cache-dir models/hf
 ```
 
 Run patched smoke tests:
@@ -67,6 +101,7 @@ Run patched smoke tests:
 ```bash
 python experiments/smoke_test.py --patch --patch-layers 0 --mode post_mlp
 python experiments/smoke_test.py --patch --patch-layers 0 --mode pre_down_proj
+python experiments/smoke_test.py --patch --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf
 ```
 
 Compare tiny-sample perplexity:
@@ -74,6 +109,7 @@ Compare tiny-sample perplexity:
 ```bash
 python experiments/compare_perplexity.py --patch-layers 0 --mode post_mlp
 python experiments/compare_perplexity.py --patch-layers 0 --mode pre_down_proj
+python experiments/compare_perplexity.py --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf
 ```
 
 Current constraints: no fine-tuning, no Ollama, no quantization, and no

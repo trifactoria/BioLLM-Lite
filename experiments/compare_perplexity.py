@@ -37,6 +37,16 @@ def parse_args() -> argparse.Namespace:
         choices=("post_mlp", "pre_down_proj"),
         help="BioMLP patch mode for the patched model.",
     )
+    parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Optional Hugging Face cache directory, for example models/hf.",
+    )
+    parser.add_argument(
+        "--local-files-only",
+        action="store_true",
+        help="Load model/tokenizer only from the local Hugging Face cache.",
+    )
     return parser.parse_args()
 
 
@@ -70,12 +80,20 @@ def main() -> None:
     patch_layers = parse_layer_indexes(args.patch_layers)
     device = choose_device()
 
-    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    load_kwargs = {
+        "cache_dir": args.cache_dir,
+        "local_files_only": args.local_files_only,
+    }
 
-    baseline_model = AutoModelForCausalLM.from_pretrained(args.model).to(device)
+    tokenizer = AutoTokenizer.from_pretrained(args.model, **load_kwargs)
+
+    baseline_model = AutoModelForCausalLM.from_pretrained(
+        args.model,
+        **load_kwargs,
+    ).to(device)
     baseline_model.eval()
 
-    patched_model = AutoModelForCausalLM.from_pretrained(args.model)
+    patched_model = AutoModelForCausalLM.from_pretrained(args.model, **load_kwargs)
     patch_smollm_mlp(patched_model, layer_indexes=patch_layers, mode=args.mode)
     print(f"Patched MLP layers: {get_patched_layer_indexes(patched_model)}")
     print(f"Patch mode: {args.mode}")

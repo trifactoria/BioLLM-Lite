@@ -46,6 +46,16 @@ def parse_args() -> argparse.Namespace:
         choices=("post_mlp", "pre_down_proj"),
         help="BioMLP patch mode to use when --patch is set.",
     )
+    parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Optional Hugging Face cache directory, for example models/hf.",
+    )
+    parser.add_argument(
+        "--local-files-only",
+        action="store_true",
+        help="Load model/tokenizer only from the local Hugging Face cache.",
+    )
     return parser.parse_args()
 
 
@@ -70,8 +80,12 @@ def main() -> None:
     patch_layers = parse_layer_indexes(args.patch_layers)
 
     try:
-        tokenizer = AutoTokenizer.from_pretrained(args.model)
-        model = AutoModelForCausalLM.from_pretrained(args.model)
+        load_kwargs = {
+            "cache_dir": args.cache_dir,
+            "local_files_only": args.local_files_only,
+        }
+        tokenizer = AutoTokenizer.from_pretrained(args.model, **load_kwargs)
+        model = AutoModelForCausalLM.from_pretrained(args.model, **load_kwargs)
     except Exception as exc:
         raise RuntimeError(
             f"Failed to load {args.model!r}. Try passing a different model id "
