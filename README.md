@@ -22,15 +22,18 @@ python scripts/plot_results.py
 
 ## Demo
 
-Launch the local Gradio demo:
+Launch the local Gradio timed side-by-side demo:
 
 ```bash
 python demo/app.py --local-files-only --cache-dir models/hf
 ```
 
-The demo compares raw runtime patch behavior only. The benchmark evidence comes
-from fixed-eval tiny fine-tuning runs, not from a trained checkpoint loaded by
-the demo. See `docs/demo.md` for details.
+The demo compares raw runtime patch behavior only and reports generation time,
+token counts, and tokens/sec. BioMLP may be slower because it adds iterative
+IBNN computation. The benchmark evidence comes from fixed-eval tiny fine-tuning
+runs, not from a trained checkpoint loaded by the demo. A meaningful win would
+be better eval loss after adaptation, better output quality at similar speed, or
+similar quality with fewer training steps. See `docs/demo.md` for details.
 
 ## Milestones
 

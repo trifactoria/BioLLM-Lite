@@ -1,7 +1,8 @@
-# BioLLM Lite Demo
+# BioLLM Lite Timed Demo
 
 The local demo compares generation from the baseline SmolLM2 model against a
-BioMLP-patched copy.
+BioMLP-patched copy on the same prompt. It reports side-by-side completions,
+raw outputs, and timing metrics.
 
 ## Run
 
@@ -35,6 +36,19 @@ loads a second copy, patches selected MLP layers with BioMLP, and generates from
 the same prompt. Generation is deterministic and short by default, and the app
 shows completions rather than the full echoed prompt when possible.
 
+By default the two generations run sequentially. This is the fairest local mode
+for CPU/GPU timing because the two models do not compete for the same compute at
+the same time. The optional concurrent mode uses two threads, but its timing can
+be distorted because both generations compete for CPU/GPU resources.
+
+The timing panel reports:
+
+- total generation time in seconds
+- prompt token count
+- generated token count
+- tokens per second
+- patch mode and patch layers
+
 Supported demo patch modes:
 
 - `pre_down_proj`: BioMLP inside the MLP expansion before `down_proj`
@@ -51,3 +65,11 @@ This demo is not proof of model quality. It compares raw baseline and raw
 patched runtime behavior only. The current evidence for BioMLP comes from the
 fixed-eval tiny fine-tuning benchmark, not from this untrained generation demo.
 For the current evidence, see `docs/results.md`.
+
+BioMLP may be slower because it adds iterative IBNN computation inside or after
+the transformer MLP. Speed does not equal quality. A meaningful BioMLP win would
+look like one of these:
+
+- better eval loss after adaptation
+- better output quality at similar speed
+- similar output quality with fewer training steps
