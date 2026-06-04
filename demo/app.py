@@ -358,8 +358,8 @@ def build_demo(models: DemoModels, default_max_new_tokens: int):
     )
     quality_note = (
         "**Quality note:** Speed does not equal quality. This demo measures "
-        "runtime behavior. Current benchmark evidence is eval-loss improvement "
-        "after tiny fine-tuning; see `docs/results.md`."
+        "runtime behavior. Interactive output is qualitative only. See benchmark "
+        "learning curves for evidence in `docs/results.md`."
     )
     concurrency_note = (
         "Concurrent runs can distort timing on CPU/GPU because both generations "

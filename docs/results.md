@@ -9,7 +9,13 @@ model and with wrapper-only controls.
 The key question is whether any gain comes from the IBNN implicit interaction,
 not merely from wrapping an MLP or changing the execution path.
 
-## What Was Tested
+## Toy Benchmark
+
+The original fixed-eval ablation is a toy benchmark. It is useful for debugging
+and ablation controls, but it is not strong evidence by itself because the data
+is tiny and hand-built.
+
+### What Was Tested
 
 The current fixed-eval ablation used `HuggingFaceTB/SmolLM2-135M-Instruct` from
 the local Hugging Face cache. Each run used:
@@ -29,7 +35,7 @@ Compared configurations:
 - `post_mlp`: IBNN after original MLP output
 - `pre_down_proj`: IBNN inside the expanded MLP channel before `down_proj`
 
-## Ablation Table
+### Ablation Table
 
 | Config | Mean Eval Delta | Eval Loss Improvement | Wins vs Baseline | Extra Improvement vs Baseline |
 | --- | ---: | ---: | ---: | ---: |
@@ -43,7 +49,7 @@ Loss is model surprise; lower loss is better. The raw eval delta is negative
 when loss drops after training. The charts below convert that into positive
 improvement, so taller bars are better.
 
-## Charts
+### Toy Benchmark Charts
 
 ![Eval loss improvement](assets/eval_loss_improvement.png)
 
@@ -51,7 +57,7 @@ improvement, so taller bars are better.
 
 ![Seed win rate](assets/seed_win_rate.png)
 
-## Interpretation
+### Interpretation
 
 `identity` and `lambda_zero_pre_down_proj` matched the baseline exactly in this
 run. That suggests the measured gain is not explained by wrapper overhead or by
@@ -61,6 +67,28 @@ Both active IBNN modes improved mean eval delta over baseline. The stronger
 result was `pre_down_proj`, which also won against baseline for all five seeds.
 This supports the working hypothesis that the internal MLP-channel insertion is
 the more meaningful BioMLP placement for this tiny experiment.
+
+## Dataset Benchmark
+
+The stronger benchmark path uses a small slice of a public dataset and tracks
+held-out eval loss throughout training. The default dataset is
+`roneneldan/TinyStories`.
+
+Run:
+
+```bash
+python experiments/compare_learning_curves.py --train-samples 64 --eval-samples 32 --max-steps 30 --eval-every 10 --local-files-only --cache-dir models/hf
+python scripts/plot_learning_curves.py
+```
+
+Dataset benchmark charts:
+
+![Dataset learning curve](assets/dataset_learning_curve.png)
+
+![BioMLP advantage over baseline by step](assets/dataset_biomlp_advantage.png)
+
+These charts are the preferred evidence path once generated. They show how eval
+loss changes over time, not just the final value.
 
 ## What This Suggests
 
@@ -76,10 +104,10 @@ MLP has projected back to hidden size.
 
 ## What This Does Not Prove Yet
 
-These results are early and intentionally small. The dataset is synthetic and
-tiny, the model is only trained for 50 steps, and no full fine-tuning or
-external benchmark has been run. The effect size should be treated as a local
-signal, not as a general language modeling claim.
+These results are early and intentionally small. The toy benchmark is synthetic
+and tiny. The dataset benchmark uses real public text, but the default run is
+still intentionally small so it can run on a laptop. The effect size should be
+treated as a local signal, not as a general language modeling claim.
 
 The patched model is also a custom PyTorch runtime modification. It is not a
 standard Ollama, GGUF, or adapter artifact.

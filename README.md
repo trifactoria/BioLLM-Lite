@@ -14,6 +14,8 @@ Current experiment results, interpretation, and generated charts are in
 
 Plain-English takeaway: in the current tiny benchmark, BioMLP Inside MLP
 improved eval loss more than baseline and controls across 5/5 shuffled seeds.
+The stronger evaluation path is the dataset learning-curve benchmark, which
+uses a small public dataset slice and fixed held-out eval samples.
 
 Regenerate result charts:
 
@@ -100,6 +102,13 @@ Fixed-eval comparison:
 
 ```bash
 python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 25
+```
+
+Dataset learning curves:
+
+```bash
+python experiments/compare_learning_curves.py --train-samples 64 --eval-samples 32 --max-steps 30 --eval-every 10 --local-files-only --cache-dir models/hf
+python scripts/plot_learning_curves.py
 ```
 
 Sweep patch modes:
