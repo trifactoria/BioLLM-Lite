@@ -31,6 +31,12 @@ def parse_args() -> argparse.Namespace:
         default="0",
         help='Comma-separated layer indexes to patch. Defaults to "0".',
     )
+    parser.add_argument(
+        "--mode",
+        default="post_mlp",
+        choices=("post_mlp", "pre_down_proj"),
+        help="BioMLP patch mode for the patched model.",
+    )
     return parser.parse_args()
 
 
@@ -70,8 +76,9 @@ def main() -> None:
     baseline_model.eval()
 
     patched_model = AutoModelForCausalLM.from_pretrained(args.model)
-    patch_smollm_mlp(patched_model, layer_indexes=patch_layers)
+    patch_smollm_mlp(patched_model, layer_indexes=patch_layers, mode=args.mode)
     print(f"Patched MLP layers: {get_patched_layer_indexes(patched_model)}")
+    print(f"Patch mode: {args.mode}")
     patched_model.to(device)
     patched_model.eval()
 

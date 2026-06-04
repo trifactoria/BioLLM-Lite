@@ -1,4 +1,4 @@
-"""Patch SmolLM-style transformer MLP blocks with an IBNN post-transform."""
+"""Patch SmolLM-style transformer MLP blocks with IBNN transformations."""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ from torch import nn
 from biollm.ibnn import IBNNLayer
 
 
+VALID_PATCH_MODES = {"post_mlp", "pre_down_proj"}
+
+
 class BioMLPWrapper(nn.Module):
-    """Wrap an existing transformer MLP and apply IBNN to its output."""
+    """Wrap an existing transformer MLP and apply IBNN in a selected mode."""
 
     def __init__(
         self,
@@ -19,21 +22,74 @@ class BioMLPWrapper(nn.Module):
         lambda_value: float = -0.05,
         p: float = 10.0,
         num_iterations: int = 5,
+        mode: str = "post_mlp",
     ) -> None:
         super().__init__()
+        if mode not in VALID_PATCH_MODES:
+            valid = ", ".join(sorted(VALID_PATCH_MODES))
+            raise ValueError(f"mode must be one of: {valid}")
+
         self.original_mlp = original_mlp
+        self.mode = mode
+        ibnn_hidden_dim = hidden_dim
+        if mode == "pre_down_proj":
+            self._validate_pre_down_proj_mlp(original_mlp)
+            ibnn_hidden_dim = self._infer_intermediate_dim(original_mlp)
+
         self.ibnn = IBNNLayer(
-            hidden_dim=hidden_dim,
+            hidden_dim=ibnn_hidden_dim,
             lambda_value=lambda_value,
             p=p,
             num_iterations=num_iterations,
         )
 
     def forward(self, hidden_states, *args, **kwargs):
+        if self.mode == "pre_down_proj":
+            return self._forward_pre_down_proj(hidden_states)
+
         output = self.original_mlp(hidden_states, *args, **kwargs)
         if isinstance(output, tuple):
             return (self.ibnn(output[0]), *output[1:])
         return self.ibnn(output)
+
+    def _forward_pre_down_proj(self, hidden_states):
+        original_mlp = self.original_mlp
+        gate = original_mlp.act_fn(original_mlp.gate_proj(hidden_states))
+        up = original_mlp.up_proj(hidden_states)
+        hidden = self.ibnn(gate * up)
+        return original_mlp.down_proj(hidden)
+
+    @staticmethod
+    def _validate_pre_down_proj_mlp(original_mlp: nn.Module) -> None:
+        required_attrs = ("gate_proj", "up_proj", "down_proj", "act_fn")
+        missing = [name for name in required_attrs if not hasattr(original_mlp, name)]
+        if missing:
+            missing_text = ", ".join(missing)
+            raise ValueError(
+                "pre_down_proj mode requires an MLP with gate_proj, up_proj, "
+                f"down_proj, and act_fn; missing: {missing_text}"
+            )
+
+    @staticmethod
+    def _infer_intermediate_dim(original_mlp: nn.Module) -> int:
+        for attr_path in (
+            ("up_proj", "out_features"),
+            ("gate_proj", "out_features"),
+            ("up_proj", "nf"),
+            ("gate_proj", "nf"),
+        ):
+            current = original_mlp
+            for name in attr_path:
+                current = getattr(current, name, None)
+                if current is None:
+                    break
+            if isinstance(current, int) and current > 0:
+                return current
+
+        raise ValueError(
+            "pre_down_proj mode could not infer intermediate dimension from "
+            "up_proj.out_features or gate_proj.out_features"
+        )
 
 
 def patch_smollm_mlp(
@@ -42,6 +98,7 @@ def patch_smollm_mlp(
     lambda_value: float = -0.05,
     p: float = 10.0,
     num_iterations: int = 5,
+    mode: str = "post_mlp",
 ) -> nn.Module:
     """Wrap selected SmolLM-style decoder layer MLPs in-place.
 
@@ -49,6 +106,10 @@ def patch_smollm_mlp(
     block owns an ``mlp`` module. This helper also accepts the same layer shape
     directly on ``model.layers`` so tests and small local stand-ins can use it.
     """
+
+    if mode not in VALID_PATCH_MODES:
+        valid = ", ".join(sorted(VALID_PATCH_MODES))
+        raise ValueError(f"mode must be one of: {valid}")
 
     layers = _find_transformer_layers(model)
     selected_indexes = tuple(layer_indexes)
@@ -76,6 +137,7 @@ def patch_smollm_mlp(
             lambda_value=lambda_value,
             p=p,
             num_iterations=num_iterations,
+            mode=mode,
         )
 
     return model

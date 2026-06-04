@@ -40,6 +40,12 @@ def parse_args() -> argparse.Namespace:
         default="0",
         help='Comma-separated layer indexes to patch. Defaults to "0".',
     )
+    parser.add_argument(
+        "--mode",
+        default="post_mlp",
+        choices=("post_mlp", "pre_down_proj"),
+        help="BioMLP patch mode to use when --patch is set.",
+    )
     return parser.parse_args()
 
 
@@ -73,8 +79,9 @@ def main() -> None:
         ) from exc
 
     if args.patch:
-        patch_smollm_mlp(model, layer_indexes=patch_layers)
+        patch_smollm_mlp(model, layer_indexes=patch_layers, mode=args.mode)
         print(f"Patched MLP layers: {get_patched_layer_indexes(model)}")
+        print(f"Patch mode: {args.mode}")
 
     model.to(device)
     model.eval()
