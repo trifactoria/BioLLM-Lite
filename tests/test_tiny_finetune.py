@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from experiments.run_tiny_comparison import save_comparison
+from experiments.multiseed_compare import (
+    aggregate_summary,
+    calculate_win_count,
+    parse_seeds,
+)
 from experiments.sweep_tiny import build_summary_row, write_sweep_summary
 from experiments.tiny_finetune import (
     TinyFinetuneConfig,
@@ -16,6 +23,10 @@ from experiments.tiny_finetune import (
 
 def test_parse_layer_indexes() -> None:
     assert parse_layer_indexes("0, 2") == (0, 2)
+
+
+def test_parse_seeds() -> None:
+    assert parse_seeds("1, 2,3") == (1, 2, 3)
 
 
 def test_load_training_texts_from_builtin_examples() -> None:
@@ -102,3 +113,29 @@ def test_write_sweep_summary_writes_csv_and_json(tmp_path) -> None:
     assert "config_name,patch,mode,patch_layers" in csv_text
     assert saved_json[0]["config_name"] == "pre_down_proj_layers_0_1"
     assert saved_json[0]["patch_layers"] == "0,1"
+
+
+def test_multiseed_aggregation_math_and_win_count() -> None:
+    seed_results = [
+        {
+            "baseline": {"eval_loss_delta": -0.10},
+            "patched": {"eval_loss_delta": -0.20},
+        },
+        {
+            "baseline": {"eval_loss_delta": -0.30},
+            "patched": {"eval_loss_delta": -0.25},
+        },
+        {
+            "baseline": {"eval_loss_delta": -0.20},
+            "patched": {"eval_loss_delta": -0.40},
+        },
+    ]
+
+    summary = aggregate_summary(seed_results)
+
+    assert calculate_win_count(seed_results) == 2
+    assert summary["baseline_mean_eval_loss_delta"] == pytest.approx(-0.2)
+    assert summary["patched_mean_eval_loss_delta"] == pytest.approx(-0.2833333333)
+    assert summary["patched_minus_baseline_mean_delta"] == pytest.approx(-0.0833333333)
+    assert summary["win_count"] == 2
+    assert summary["total_seeds"] == 3

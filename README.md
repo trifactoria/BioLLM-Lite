@@ -50,6 +50,11 @@ examples for every run. Per-step training loss is still printed, but it is noisy
 because the tiny loop cycles through different examples. Fixed eval loss delta
 is the primary comparison metric.
 
+Milestone 7 added multi-seed comparison for repeatability. It runs baseline and
+the selected BioMLP patch config across multiple seeds, then reports mean/std
+eval loss deltas and a win count for how often the patched run improves more
+than baseline.
+
 ## Model Cache
 
 Hugging Face model weights can be downloaded by `transformers` into the default
@@ -93,6 +98,12 @@ Run the fixed-eval sweep:
 ```bash
 python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 25
 python experiments/sweep_tiny.py --local-files-only --cache-dir models/hf --max-steps 25
+```
+
+Run the multi-seed repeatability check:
+
+```bash
+python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
 ```
 
 The metadata script does not save full model weights. The current patch uses a
@@ -144,12 +155,14 @@ python experiments/tiny_finetune.py --local-files-only --cache-dir models/hf --m
 python experiments/tiny_finetune.py --patch --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf --max-steps 20
 python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 20
 python experiments/sweep_tiny.py --local-files-only --cache-dir models/hf --max-steps 25
+python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
 ```
 
 Interpret tiny fine-tuning results with `eval_loss_delta` first. Negative
 values mean the fixed held-out eval loss improved after the tiny adaptation run.
 Training loss can move noisily step to step because each step may use a
-different short example.
+different short example. For multi-seed runs, compare the mean eval deltas and
+the win count rather than a single seed.
 
 Current constraints: no full training, no direct Ollama export, no
 quantization, and no full-model surgery. By default only layer `0` is patched.
