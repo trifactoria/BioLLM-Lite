@@ -13,8 +13,10 @@ from experiments.multiseed_compare import (
 from experiments.sweep_tiny import build_summary_row, write_sweep_summary
 from experiments.tiny_finetune import (
     TinyFinetuneConfig,
+    build_train_sequence,
     build_metrics,
     calculate_loss_delta,
+    load_eval_texts,
     load_training_texts,
     parse_layer_indexes,
     save_metrics,
@@ -31,13 +33,61 @@ def test_parse_seeds() -> None:
 
 def test_load_training_texts_from_builtin_examples() -> None:
     texts = load_training_texts()
+    eval_texts = load_eval_texts()
 
-    assert len(texts) > 1
+    assert len(texts) >= 20
+    assert len(eval_texts) >= 8
     assert all(text.strip() for text in texts)
+    assert all(text.strip() for text in eval_texts)
+
+
+def test_build_train_sequence_shuffle_is_deterministic_for_same_seed() -> None:
+    texts = ["a", "b", "c", "d"]
+
+    first = build_train_sequence(
+        texts,
+        train_repeat=3,
+        shuffle_train=True,
+        seed=7,
+    )
+    second = build_train_sequence(
+        texts,
+        train_repeat=3,
+        shuffle_train=True,
+        seed=7,
+    )
+
+    assert first == second
+    assert sorted(first) == sorted(texts * 3)
+
+
+def test_build_train_sequence_different_seeds_can_change_order() -> None:
+    texts = ["a", "b", "c", "d", "e", "f"]
+
+    first = build_train_sequence(
+        texts,
+        train_repeat=2,
+        shuffle_train=True,
+        seed=1,
+    )
+    second = build_train_sequence(
+        texts,
+        train_repeat=2,
+        shuffle_train=True,
+        seed=2,
+    )
+
+    assert first != second
 
 
 def test_save_metrics_writes_expected_json(tmp_path) -> None:
-    config = TinyFinetuneConfig(max_steps=5, patch=True, patch_layers=(0,))
+    config = TinyFinetuneConfig(
+        max_steps=5,
+        patch=True,
+        patch_layers=(0,),
+        shuffle_train=True,
+        train_repeat=3,
+    )
     metrics = build_metrics(
         config=config,
         initial_train_loss=2.0,
@@ -56,6 +106,10 @@ def test_save_metrics_writes_expected_json(tmp_path) -> None:
     assert saved["initial_train_loss"] == 2.0
     assert saved["final_train_loss"] == 1.5
     assert saved["train_loss_delta"] == -0.5
+    assert saved["train_example_count"] == len(load_training_texts()) * 3
+    assert saved["eval_example_count"] == len(load_eval_texts())
+    assert saved["shuffle_train"] is True
+    assert saved["train_repeat"] == 3
     assert saved["initial_eval_loss"] == 3.0
     assert saved["final_eval_loss"] == 2.4
     assert saved["eval_loss_delta"] == -0.6000000000000001

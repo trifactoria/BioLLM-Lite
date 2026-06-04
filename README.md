@@ -55,6 +55,11 @@ the selected BioMLP patch config across multiple seeds, then reports mean/std
 eval loss deltas and a win count for how often the patched run improves more
 than baseline.
 
+Milestone 8 made multi-seed runs genuinely seed-dependent by adding
+deterministic training-set shuffling. The eval set stays fixed and unshuffled,
+while `--shuffle-train` and `--train-repeat` control the repeated training
+sequence used by each seed.
+
 ## Model Cache
 
 Hugging Face model weights can be downloaded by `transformers` into the default
@@ -104,6 +109,7 @@ Run the multi-seed repeatability check:
 
 ```bash
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
+python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
 The metadata script does not save full model weights. The current patch uses a
@@ -156,13 +162,15 @@ python experiments/tiny_finetune.py --patch --patch-layers 0 --mode pre_down_pro
 python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 20
 python experiments/sweep_tiny.py --local-files-only --cache-dir models/hf --max-steps 25
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
+python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
 Interpret tiny fine-tuning results with `eval_loss_delta` first. Negative
 values mean the fixed held-out eval loss improved after the tiny adaptation run.
 Training loss can move noisily step to step because each step may use a
 different short example. For multi-seed runs, compare the mean eval deltas and
-the win count rather than a single seed.
+the win count rather than a single seed. Use deterministic unshuffled runs for
+sanity checks, and shuffled multi-seed runs for repeatability checks.
 
 Current constraints: no full training, no direct Ollama export, no
 quantization, and no full-model surgery. By default only layer `0` is patched.

@@ -22,11 +22,37 @@ DEFAULT_TEXTS = [
     "Instruction: Explain gradient descent briefly.\nAnswer: Gradient descent updates parameters to reduce prediction error.",
     "Instruction: What is a transformer?\nAnswer: A transformer is a neural architecture that uses attention to process token sequences.",
     "Instruction: Summarize biological inspiration in AI.\nAnswer: Biological systems can inspire useful computational mechanisms.",
+    "Instruction: Write a Python list comprehension.\nAnswer: squares = [x * x for x in range(5)]",
+    "Instruction: Explain a Python dictionary.\nAnswer: A dictionary stores key-value pairs for fast lookup.",
+    "Instruction: Give a Linux command to list files.\nAnswer: Use ls to list files in the current directory.",
+    "Instruction: Give a Linux command to show the current directory.\nAnswer: Use pwd to print the working directory.",
+    "Instruction: Define a dataset.\nAnswer: A dataset is a collection of examples used for analysis or training.",
+    "Instruction: Explain a mean value.\nAnswer: The mean is the sum of values divided by the number of values.",
+    "Instruction: Explain overfitting briefly.\nAnswer: Overfitting happens when a model memorizes training data and generalizes poorly.",
+    "Instruction: What is validation data?\nAnswer: Validation data is held out to check model behavior during development.",
+    "Instruction: Give a concise reason to write tests.\nAnswer: Tests catch regressions and document expected behavior.",
+    "Instruction: Explain step-by-step reasoning.\nAnswer: Step-by-step reasoning breaks a problem into smaller decisions.",
+    "Instruction: Rewrite concisely: The model is able to make predictions.\nAnswer: The model predicts.",
+    "Instruction: Name one Python package for arrays.\nAnswer: NumPy is commonly used for numerical arrays.",
+    "Instruction: What does grep do?\nAnswer: grep searches text for matching patterns.",
+    "Instruction: Explain a terminal pipeline.\nAnswer: A pipeline sends one command's output into another command.",
+    "Instruction: What is a feature in data science?\nAnswer: A feature is an input variable used by a model.",
+    "Instruction: What is a label in supervised learning?\nAnswer: A label is the target answer used for training.",
+    "Instruction: Why keep explanations short?\nAnswer: Short explanations are easier to scan and verify.",
+    "Instruction: What is an embedding?\nAnswer: An embedding maps an item to a vector representation.",
+    "Instruction: What is a token?\nAnswer: A token is a text unit processed by a language model.",
+    "Instruction: Explain cause and effect.\nAnswer: A cause is an event that helps produce an effect.",
 ]
 DEFAULT_EVAL_TEXTS = [
     "Instruction: Describe attention in one sentence.\nAnswer: Attention lets a model weigh relevant tokens when forming a representation.",
     "Instruction: What does fine-tuning do?\nAnswer: Fine-tuning adapts a pretrained model to a smaller task-specific dataset.",
     "Instruction: Explain loss in language modeling.\nAnswer: Loss measures how well the model predicts the next tokens in a sequence.",
+    "Instruction: What is a Python function?\nAnswer: A function is a reusable block of code that can accept inputs and return a result.",
+    "Instruction: Give a Linux command to copy a file.\nAnswer: Use cp source destination to copy a file.",
+    "Instruction: What is a data split?\nAnswer: A data split separates examples for training, validation, or testing.",
+    "Instruction: Explain concise reasoning.\nAnswer: Concise reasoning states the key steps without unnecessary detail.",
+    "Instruction: What is a model parameter?\nAnswer: A parameter is a learned value that affects model predictions.",
+    "Instruction: What does sorting do?\nAnswer: Sorting arranges items into a chosen order.",
 ]
 
 
@@ -44,6 +70,8 @@ class TinyFinetuneConfig:
     text_file: str | None = None
     max_length: int = 128
     seed: int = 42
+    shuffle_train: bool = False
+    train_repeat: int = 1
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,6 +91,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default="outputs/tiny_finetune")
     parser.add_argument("--text-file", default=None)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--shuffle-train", action="store_true")
+    parser.add_argument("--train-repeat", type=int, default=1)
     return parser.parse_args()
 
 
@@ -79,6 +109,8 @@ def config_from_args(args: argparse.Namespace) -> TinyFinetuneConfig:
         output_dir=args.output_dir,
         text_file=args.text_file,
         seed=args.seed,
+        shuffle_train=args.shuffle_train,
+        train_repeat=args.train_repeat,
     )
 
 
@@ -103,6 +135,23 @@ def load_training_texts(text_file: str | None = None) -> list[str]:
 
 def load_eval_texts() -> list[str]:
     return list(DEFAULT_EVAL_TEXTS)
+
+
+def build_train_sequence(
+    texts: list[str],
+    *,
+    train_repeat: int,
+    shuffle_train: bool,
+    seed: int,
+) -> list[str]:
+    if train_repeat <= 0:
+        raise ValueError("train_repeat must be positive")
+
+    sequence = list(texts) * train_repeat
+    if shuffle_train:
+        rng = random.Random(seed)
+        rng.shuffle(sequence)
+    return sequence
 
 
 def set_deterministic_seed(seed: int) -> None:
@@ -186,6 +235,10 @@ def build_metrics(
         "max_steps": config.max_steps,
         "learning_rate": config.learning_rate,
         "seed": config.seed,
+        "train_example_count": config.train_repeat * len(load_training_texts(config.text_file)),
+        "eval_example_count": len(load_eval_texts()),
+        "shuffle_train": config.shuffle_train,
+        "train_repeat": config.train_repeat,
         "initial_train_loss": initial_train_loss,
         "final_train_loss": final_train_loss,
         "train_loss_delta": train_loss_delta,
@@ -213,6 +266,8 @@ def save_metrics(
 def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Path]:
     if config.max_steps <= 0:
         raise ValueError("max_steps must be positive")
+    if config.train_repeat <= 0:
+        raise ValueError("train_repeat must be positive")
 
     set_deterministic_seed(config.seed)
     device = choose_device()
@@ -232,9 +287,15 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
     model.to(device)
     model.train()
 
+    train_texts = build_train_sequence(
+        load_training_texts(config.text_file),
+        train_repeat=config.train_repeat,
+        shuffle_train=config.shuffle_train,
+        seed=config.seed,
+    )
     examples = tokenize_texts(
         tokenizer,
-        load_training_texts(config.text_file),
+        train_texts,
         max_length=config.max_length,
     )
     eval_examples = tokenize_texts(

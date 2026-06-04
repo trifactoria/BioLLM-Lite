@@ -52,6 +52,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--output-dir", default="outputs/multiseed")
     parser.add_argument("--text-file", default=None)
+    parser.add_argument(
+        "--shuffle-train",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument("--train-repeat", type=int, default=3)
     return parser.parse_args()
 
 
@@ -177,6 +183,8 @@ def main() -> None:
             output_dir=args.output_dir,
             text_file=args.text_file,
             seed=seed,
+            shuffle_train=args.shuffle_train,
+            train_repeat=args.train_repeat,
         )
         baseline_metrics, baseline_path = run_tiny_finetune(baseline_config)
         rows.append(
@@ -201,6 +209,8 @@ def main() -> None:
             output_dir=args.output_dir,
             text_file=args.text_file,
             seed=seed,
+            shuffle_train=args.shuffle_train,
+            train_repeat=args.train_repeat,
         )
         patched_metrics, patched_path = run_tiny_finetune(patched_config)
         rows.append(

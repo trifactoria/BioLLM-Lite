@@ -71,6 +71,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default="outputs/sweeps")
     parser.add_argument("--text-file", default=None)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--shuffle-train",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument("--train-repeat", type=int, default=3)
     return parser.parse_args()
 
 
@@ -130,6 +136,8 @@ def main() -> None:
             output_dir=args.output_dir,
             text_file=args.text_file,
             seed=args.seed,
+            shuffle_train=args.shuffle_train,
+            train_repeat=args.train_repeat,
         )
         metrics, metrics_path = run_tiny_finetune(config)
         rows.append(
