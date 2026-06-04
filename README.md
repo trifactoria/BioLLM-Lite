@@ -40,6 +40,10 @@ Milestone 4 added an explicit local workflow for downloading models into a repo
 local cache directory, running experiments from cached files, saving patch
 metadata under `outputs/`, and documenting future Ollama export options.
 
+Milestone 5 added a tiny local fine-tuning comparison. It runs a very small
+causal-LM training loop for either the baseline or patched model, prints loss at
+each step, and saves metrics JSON only. It does not save full model weights.
+
 ## Model Cache
 
 Hugging Face model weights can be downloaded by `transformers` into the default
@@ -68,6 +72,14 @@ Save metadata for a patched experiment:
 
 ```bash
 python experiments/save_patched_metadata.py --patch-layers 0 --mode pre_down_proj
+```
+
+Run tiny local fine-tuning metrics:
+
+```bash
+python experiments/tiny_finetune.py --local-files-only --cache-dir models/hf --max-steps 20
+python experiments/tiny_finetune.py --patch --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf --max-steps 20
+python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 20
 ```
 
 The metadata script does not save full model weights. The current patch uses a
@@ -112,5 +124,13 @@ python experiments/compare_perplexity.py --patch-layers 0 --mode pre_down_proj
 python experiments/compare_perplexity.py --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf
 ```
 
-Current constraints: no fine-tuning, no Ollama, no quantization, and no
-full-model surgery. By default only layer `0` is patched.
+Run tiny fine-tuning comparisons:
+
+```bash
+python experiments/tiny_finetune.py --local-files-only --cache-dir models/hf --max-steps 20
+python experiments/tiny_finetune.py --patch --patch-layers 0 --mode pre_down_proj --local-files-only --cache-dir models/hf --max-steps 20
+python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/hf --max-steps 20
+```
+
+Current constraints: no full training, no direct Ollama export, no
+quantization, and no full-model surgery. By default only layer `0` is patched.

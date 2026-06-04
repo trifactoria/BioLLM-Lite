@@ -1,0 +1,213 @@
+"""Tiny local fine-tuning run for baseline or BioMLP-patched causal LMs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+import torch
+from torch.optim import AdamW
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from biollm.patch_smollm import patch_smollm_mlp
+
+
+DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
+DEFAULT_TEXTS = [
+    "Instruction: Define a neural network.\nAnswer: A neural network is a model that learns patterns from examples.",
+    "Instruction: Explain gradient descent briefly.\nAnswer: Gradient descent updates parameters to reduce prediction error.",
+    "Instruction: What is a transformer?\nAnswer: A transformer is a neural architecture that uses attention to process token sequences.",
+    "Instruction: Summarize biological inspiration in AI.\nAnswer: Biological systems can inspire useful computational mechanisms.",
+]
+
+
+@dataclass(frozen=True)
+class TinyFinetuneConfig:
+    model: str = DEFAULT_MODEL
+    cache_dir: str | None = "models/hf"
+    local_files_only: bool = False
+    patch: bool = False
+    patch_layers: tuple[int, ...] = (0,)
+    mode: str = "pre_down_proj"
+    max_steps: int = 20
+    learning_rate: float = 1e-5
+    output_dir: str = "outputs/tiny_finetune"
+    text_file: str | None = None
+    max_length: int = 128
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--cache-dir", default="models/hf")
+    parser.add_argument("--local-files-only", action="store_true")
+    parser.add_argument("--patch", action="store_true")
+    parser.add_argument("--patch-layers", default="0")
+    parser.add_argument(
+        "--mode",
+        default="pre_down_proj",
+        choices=("post_mlp", "pre_down_proj"),
+    )
+    parser.add_argument("--max-steps", type=int, default=20)
+    parser.add_argument("--learning-rate", type=float, default=1e-5)
+    parser.add_argument("--output-dir", default="outputs/tiny_finetune")
+    parser.add_argument("--text-file", default=None)
+    return parser.parse_args()
+
+
+def config_from_args(args: argparse.Namespace) -> TinyFinetuneConfig:
+    return TinyFinetuneConfig(
+        model=args.model,
+        cache_dir=args.cache_dir,
+        local_files_only=args.local_files_only,
+        patch=args.patch,
+        patch_layers=parse_layer_indexes(args.patch_layers),
+        mode=args.mode,
+        max_steps=args.max_steps,
+        learning_rate=args.learning_rate,
+        output_dir=args.output_dir,
+        text_file=args.text_file,
+    )
+
+
+def parse_layer_indexes(value: str) -> tuple[int, ...]:
+    indexes = tuple(int(part.strip()) for part in value.split(",") if part.strip())
+    if not indexes:
+        raise ValueError("--patch-layers must include at least one layer index")
+    return indexes
+
+
+def load_training_texts(text_file: str | None = None) -> list[str]:
+    if text_file is None:
+        return list(DEFAULT_TEXTS)
+
+    text = Path(text_file).read_text(encoding="utf-8").strip()
+    if not text:
+        raise ValueError(f"text file is empty: {text_file}")
+
+    chunks = [chunk.strip() for chunk in text.split("\n\n") if chunk.strip()]
+    return chunks if chunks else [text]
+
+
+def choose_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def tokenize_texts(tokenizer, texts: list[str], max_length: int) -> list[dict[str, torch.Tensor]]:
+    tokenized = []
+    for text in texts:
+        encoded = tokenizer(
+            text,
+            return_tensors="pt",
+            truncation=True,
+            max_length=max_length,
+        )
+        tokenized.append({name: tensor for name, tensor in encoded.items()})
+    return tokenized
+
+
+def build_metrics(
+    *,
+    config: TinyFinetuneConfig,
+    initial_loss: float,
+    final_loss: float,
+    timestamp: str,
+) -> dict[str, object]:
+    return {
+        "model": config.model,
+        "patch": config.patch,
+        "patch_layers": list(config.patch_layers),
+        "mode": config.mode,
+        "max_steps": config.max_steps,
+        "learning_rate": config.learning_rate,
+        "initial_loss": initial_loss,
+        "final_loss": final_loss,
+        "loss_delta": final_loss - initial_loss,
+        "timestamp": timestamp,
+    }
+
+
+def save_metrics(
+    metrics: dict[str, object],
+    output_dir: str | Path,
+    run_name: str,
+) -> Path:
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    timestamp = str(metrics["timestamp"])
+    metrics_path = output_path / f"{run_name}_{timestamp}_metrics.json"
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    return metrics_path
+
+
+def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Path]:
+    if config.max_steps <= 0:
+        raise ValueError("max_steps must be positive")
+
+    torch.manual_seed(0)
+    device = choose_device()
+    load_kwargs = {
+        "cache_dir": config.cache_dir,
+        "local_files_only": config.local_files_only,
+    }
+
+    tokenizer = AutoTokenizer.from_pretrained(config.model, **load_kwargs)
+    if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    model = AutoModelForCausalLM.from_pretrained(config.model, **load_kwargs)
+    if config.patch:
+        patch_smollm_mlp(model, layer_indexes=config.patch_layers, mode=config.mode)
+
+    model.to(device)
+    model.train()
+
+    examples = tokenize_texts(
+        tokenizer,
+        load_training_texts(config.text_file),
+        max_length=config.max_length,
+    )
+    optimizer = AdamW(model.parameters(), lr=config.learning_rate)
+
+    losses: list[float] = []
+    for step in range(1, config.max_steps + 1):
+        batch = examples[(step - 1) % len(examples)]
+        batch = {name: tensor.to(device) for name, tensor in batch.items()}
+
+        optimizer.zero_grad(set_to_none=True)
+        outputs = model(**batch, labels=batch["input_ids"])
+        loss = outputs.loss
+        loss.backward()
+        optimizer.step()
+
+        loss_value = float(loss.detach().cpu())
+        losses.append(loss_value)
+        print(f"step {step}/{config.max_steps} loss: {loss_value:.6f}")
+
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    metrics = build_metrics(
+        config=config,
+        initial_loss=losses[0],
+        final_loss=losses[-1],
+        timestamp=timestamp,
+    )
+    run_name = "patched" if config.patch else "baseline"
+    metrics_path = save_metrics(metrics, config.output_dir, run_name)
+    print(f"metrics saved: {metrics_path}")
+    print("full model weights not saved")
+    return metrics, metrics_path
+
+
+def main() -> None:
+    run_tiny_finetune(config_from_args(parse_args()))
+
+
+if __name__ == "__main__":
+    main()
