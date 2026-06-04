@@ -35,6 +35,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--output-dir", default="outputs/tiny_finetune")
     parser.add_argument("--text-file", default=None)
+    parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
 
 
@@ -68,6 +69,7 @@ def main() -> None:
         learning_rate=args.learning_rate,
         output_dir=args.output_dir,
         text_file=args.text_file,
+        seed=args.seed,
     )
     patched_config = TinyFinetuneConfig(
         model=args.model,
@@ -80,6 +82,7 @@ def main() -> None:
         learning_rate=args.learning_rate,
         output_dir=args.output_dir,
         text_file=args.text_file,
+        seed=args.seed,
     )
 
     print("Running baseline tiny fine-tune")
@@ -95,8 +98,10 @@ def main() -> None:
         "patched_metrics_path": str(patched_path),
         "baseline": baseline_metrics,
         "patched": patched_metrics,
-        "final_loss_delta_patched_minus_baseline": (
-            patched_metrics["final_loss"] - baseline_metrics["final_loss"]
+        "baseline_eval_loss_delta": baseline_metrics["eval_loss_delta"],
+        "patched_eval_loss_delta": patched_metrics["eval_loss_delta"],
+        "eval_delta_patched_minus_baseline": (
+            patched_metrics["eval_loss_delta"] - baseline_metrics["eval_loss_delta"]
         ),
     }
     comparison_path = save_comparison(comparison, args.output_dir, timestamp)

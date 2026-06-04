@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 
 from experiments.run_tiny_comparison import save_comparison
+from experiments.sweep_tiny import build_summary_row, write_sweep_summary
 from experiments.tiny_finetune import (
     TinyFinetuneConfig,
     build_metrics,
+    calculate_loss_delta,
     load_training_texts,
     parse_layer_indexes,
     save_metrics,
@@ -27,8 +29,10 @@ def test_save_metrics_writes_expected_json(tmp_path) -> None:
     config = TinyFinetuneConfig(max_steps=5, patch=True, patch_layers=(0,))
     metrics = build_metrics(
         config=config,
-        initial_loss=2.0,
-        final_loss=1.5,
+        initial_train_loss=2.0,
+        final_train_loss=1.5,
+        initial_eval_loss=3.0,
+        final_eval_loss=2.4,
         timestamp="20260102T030405Z",
     )
 
@@ -38,9 +42,20 @@ def test_save_metrics_writes_expected_json(tmp_path) -> None:
     assert metrics_path.name == "patched_20260102T030405Z_metrics.json"
     assert saved["patch"] is True
     assert saved["patch_layers"] == [0]
-    assert saved["initial_loss"] == 2.0
-    assert saved["final_loss"] == 1.5
-    assert saved["loss_delta"] == -0.5
+    assert saved["initial_train_loss"] == 2.0
+    assert saved["final_train_loss"] == 1.5
+    assert saved["train_loss_delta"] == -0.5
+    assert saved["initial_eval_loss"] == 3.0
+    assert saved["final_eval_loss"] == 2.4
+    assert saved["eval_loss_delta"] == -0.6000000000000001
+    assert saved["eval_loss_percent_change"] == -20.000000000000004
+
+
+def test_calculate_loss_delta_returns_delta_and_percent_change() -> None:
+    delta, percent_change = calculate_loss_delta(4.0, 3.0)
+
+    assert delta == -1.0
+    assert percent_change == -25.0
 
 
 def test_save_comparison_writes_expected_json(tmp_path) -> None:
@@ -58,3 +73,32 @@ def test_save_comparison_writes_expected_json(tmp_path) -> None:
     saved = json.loads(comparison_path.read_text(encoding="utf-8"))
     assert comparison_path.name == "comparison_20260102T030405Z.json"
     assert saved == comparison
+
+
+def test_write_sweep_summary_writes_csv_and_json(tmp_path) -> None:
+    metrics = {
+        "patch": True,
+        "mode": "pre_down_proj",
+        "patch_layers": [0, 1],
+        "initial_eval_loss": 3.0,
+        "final_eval_loss": 2.5,
+        "eval_loss_delta": -0.5,
+        "eval_loss_percent_change": -16.6666666667,
+    }
+    row = build_summary_row(
+        config_name="pre_down_proj_layers_0_1",
+        metrics=metrics,
+        metrics_path=tmp_path / "metrics.json",
+    )
+
+    csv_path, json_path = write_sweep_summary(
+        [row],
+        output_dir=tmp_path,
+        timestamp="20260102T030405Z",
+    )
+
+    csv_text = csv_path.read_text(encoding="utf-8")
+    saved_json = json.loads(json_path.read_text(encoding="utf-8"))
+    assert "config_name,patch,mode,patch_layers" in csv_text
+    assert saved_json[0]["config_name"] == "pre_down_proj_layers_0_1"
+    assert saved_json[0]["patch_layers"] == "0,1"

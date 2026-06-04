@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,11 @@ DEFAULT_TEXTS = [
     "Instruction: What is a transformer?\nAnswer: A transformer is a neural architecture that uses attention to process token sequences.",
     "Instruction: Summarize biological inspiration in AI.\nAnswer: Biological systems can inspire useful computational mechanisms.",
 ]
+DEFAULT_EVAL_TEXTS = [
+    "Instruction: Describe attention in one sentence.\nAnswer: Attention lets a model weigh relevant tokens when forming a representation.",
+    "Instruction: What does fine-tuning do?\nAnswer: Fine-tuning adapts a pretrained model to a smaller task-specific dataset.",
+    "Instruction: Explain loss in language modeling.\nAnswer: Loss measures how well the model predicts the next tokens in a sequence.",
+]
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,7 @@ class TinyFinetuneConfig:
     output_dir: str = "outputs/tiny_finetune"
     text_file: str | None = None
     max_length: int = 128
+    seed: int = 42
 
 
 def parse_args() -> argparse.Namespace:
@@ -55,6 +62,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--output-dir", default="outputs/tiny_finetune")
     parser.add_argument("--text-file", default=None)
+    parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
 
 
@@ -70,6 +78,7 @@ def config_from_args(args: argparse.Namespace) -> TinyFinetuneConfig:
         learning_rate=args.learning_rate,
         output_dir=args.output_dir,
         text_file=args.text_file,
+        seed=args.seed,
     )
 
 
@@ -90,6 +99,18 @@ def load_training_texts(text_file: str | None = None) -> list[str]:
 
     chunks = [chunk.strip() for chunk in text.split("\n\n") if chunk.strip()]
     return chunks if chunks else [text]
+
+
+def load_eval_texts() -> list[str]:
+    return list(DEFAULT_EVAL_TEXTS)
+
+
+def set_deterministic_seed(seed: int) -> None:
+    random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    torch.use_deterministic_algorithms(False)
 
 
 def choose_device() -> torch.device:
@@ -113,13 +134,50 @@ def tokenize_texts(tokenizer, texts: list[str], max_length: int) -> list[dict[st
     return tokenized
 
 
+def calculate_loss_delta(initial_loss: float, final_loss: float) -> tuple[float, float]:
+    delta = final_loss - initial_loss
+    if initial_loss == 0.0:
+        percent_change = 0.0
+    else:
+        percent_change = (delta / initial_loss) * 100.0
+    return delta, percent_change
+
+
+def average_eval_loss(
+    model,
+    examples: list[dict[str, torch.Tensor]],
+    device: torch.device,
+) -> float:
+    was_training = model.training
+    model.eval()
+
+    losses: list[float] = []
+    with torch.no_grad():
+        for example in examples:
+            batch = {name: tensor.to(device) for name, tensor in example.items()}
+            outputs = model(**batch, labels=batch["input_ids"])
+            losses.append(float(outputs.loss.detach().cpu()))
+
+    if was_training:
+        model.train()
+
+    return sum(losses) / len(losses)
+
+
 def build_metrics(
     *,
     config: TinyFinetuneConfig,
-    initial_loss: float,
-    final_loss: float,
+    initial_train_loss: float,
+    final_train_loss: float,
+    initial_eval_loss: float,
+    final_eval_loss: float,
     timestamp: str,
 ) -> dict[str, object]:
+    train_loss_delta, _ = calculate_loss_delta(initial_train_loss, final_train_loss)
+    eval_loss_delta, eval_loss_percent_change = calculate_loss_delta(
+        initial_eval_loss,
+        final_eval_loss,
+    )
     return {
         "model": config.model,
         "patch": config.patch,
@@ -127,9 +185,14 @@ def build_metrics(
         "mode": config.mode,
         "max_steps": config.max_steps,
         "learning_rate": config.learning_rate,
-        "initial_loss": initial_loss,
-        "final_loss": final_loss,
-        "loss_delta": final_loss - initial_loss,
+        "seed": config.seed,
+        "initial_train_loss": initial_train_loss,
+        "final_train_loss": final_train_loss,
+        "train_loss_delta": train_loss_delta,
+        "initial_eval_loss": initial_eval_loss,
+        "final_eval_loss": final_eval_loss,
+        "eval_loss_delta": eval_loss_delta,
+        "eval_loss_percent_change": eval_loss_percent_change,
         "timestamp": timestamp,
     }
 
@@ -151,7 +214,7 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
     if config.max_steps <= 0:
         raise ValueError("max_steps must be positive")
 
-    torch.manual_seed(0)
+    set_deterministic_seed(config.seed)
     device = choose_device()
     load_kwargs = {
         "cache_dir": config.cache_dir,
@@ -174,7 +237,15 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
         load_training_texts(config.text_file),
         max_length=config.max_length,
     )
+    eval_examples = tokenize_texts(
+        tokenizer,
+        load_eval_texts(),
+        max_length=config.max_length,
+    )
     optimizer = AdamW(model.parameters(), lr=config.learning_rate)
+
+    initial_eval_loss = average_eval_loss(model, eval_examples, device)
+    print(f"initial eval loss: {initial_eval_loss:.6f}")
 
     losses: list[float] = []
     for step in range(1, config.max_steps + 1):
@@ -191,11 +262,16 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
         losses.append(loss_value)
         print(f"step {step}/{config.max_steps} loss: {loss_value:.6f}")
 
+    final_eval_loss = average_eval_loss(model, eval_examples, device)
+    print(f"final eval loss: {final_eval_loss:.6f}")
+
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     metrics = build_metrics(
         config=config,
-        initial_loss=losses[0],
-        final_loss=losses[-1],
+        initial_train_loss=losses[0],
+        final_train_loss=losses[-1],
+        initial_eval_loss=initial_eval_loss,
+        final_eval_loss=final_eval_loss,
         timestamp=timestamp,
     )
     run_name = "patched" if config.patch else "baseline"
