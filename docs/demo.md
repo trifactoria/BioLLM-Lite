@@ -18,6 +18,14 @@ Then launch the demo:
 python demo/app.py --local-files-only --cache-dir models/hf
 ```
 
+To compare saved fine-tuned variants, pass checkpoint paths:
+
+```bash
+python demo/app.py --local-files-only --cache-dir models/hf \
+  --baseline-checkpoint checkpoints/tiny_finetune/baseline_... \
+  --biomlp-checkpoint checkpoints/tiny_finetune/biomlp_...
+```
+
 Open the local Gradio URL printed by the command, usually:
 
 ```text
@@ -48,6 +56,7 @@ The timing panel reports:
 - generated token count
 - tokens per second
 - patch mode and patch layers
+- whether each side is raw or loaded from a fine-tuned checkpoint
 
 Supported demo patch modes:
 
@@ -65,6 +74,11 @@ This demo is not proof of model quality. It compares raw baseline and raw
 patched runtime behavior only. The current evidence for BioMLP comes from the
 fixed-eval tiny fine-tuning benchmark, not from this untrained generation demo.
 For the current evidence, see `docs/results.md`.
+
+If checkpoint paths are provided, the demo compares saved tiny fine-tuned
+variants instead of raw models. Baseline checkpoints are standard Hugging Face
+checkpoints. BioMLP checkpoints are PyTorch runtime checkpoints and require this
+repository's Python code to reload.
 
 BioMLP may be slower because it adds iterative IBNN computation inside or after
 the transformer MLP. Speed does not equal quality. A meaningful BioMLP win would

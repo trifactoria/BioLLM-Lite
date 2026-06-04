@@ -13,6 +13,7 @@ import torch
 from torch.optim import AdamW
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from biollm.checkpointing import save_baseline_checkpoint, save_biomlp_checkpoint
 from biollm.patch_smollm import PATCH_MODE_CHOICES, patch_smollm_mlp
 
 
@@ -72,6 +73,11 @@ class TinyFinetuneConfig:
     seed: int = 42
     shuffle_train: bool = False
     train_repeat: int = 1
+    lambda_value: float = -0.05
+    p: float = 10.0
+    num_iterations: int = 5
+    save_checkpoint: bool = False
+    checkpoint_dir: str = "checkpoints/tiny_finetune"
 
 
 def parse_args() -> argparse.Namespace:
@@ -93,6 +99,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--shuffle-train", action="store_true")
     parser.add_argument("--train-repeat", type=int, default=1)
+    parser.add_argument("--lambda-value", type=float, default=-0.05)
+    parser.add_argument("--p", type=float, default=10.0)
+    parser.add_argument("--num-iterations", type=int, default=5)
+    parser.add_argument("--save-checkpoint", action="store_true")
+    parser.add_argument("--checkpoint-dir", default="checkpoints/tiny_finetune")
     return parser.parse_args()
 
 
@@ -111,6 +122,11 @@ def config_from_args(args: argparse.Namespace) -> TinyFinetuneConfig:
         seed=args.seed,
         shuffle_train=args.shuffle_train,
         train_repeat=args.train_repeat,
+        lambda_value=args.lambda_value,
+        p=args.p,
+        num_iterations=args.num_iterations,
+        save_checkpoint=args.save_checkpoint,
+        checkpoint_dir=args.checkpoint_dir,
     )
 
 
@@ -239,6 +255,9 @@ def build_metrics(
         "eval_example_count": len(load_eval_texts()),
         "shuffle_train": config.shuffle_train,
         "train_repeat": config.train_repeat,
+        "lambda_value": config.lambda_value,
+        "p": config.p,
+        "num_iterations": config.num_iterations,
         "initial_train_loss": initial_train_loss,
         "final_train_loss": final_train_loss,
         "train_loss_delta": train_loss_delta,
@@ -263,6 +282,64 @@ def save_metrics(
     return metrics_path
 
 
+def build_checkpoint_metadata(
+    *,
+    config: TinyFinetuneConfig,
+    metrics: dict[str, object],
+) -> dict[str, object]:
+    return {
+        "base_model": config.model,
+        "patch_mode": config.mode,
+        "patch_layers": list(config.patch_layers),
+        "lambda_value": config.lambda_value,
+        "p": config.p,
+        "num_iterations": config.num_iterations,
+        "training_steps": config.max_steps,
+        "learning_rate": config.learning_rate,
+        "seed": config.seed,
+        "shuffle_train": config.shuffle_train,
+        "train_repeat": config.train_repeat,
+        "eval_metrics": {
+            "initial_eval_loss": metrics["initial_eval_loss"],
+            "final_eval_loss": metrics["final_eval_loss"],
+            "eval_loss_delta": metrics["eval_loss_delta"],
+            "eval_loss_percent_change": metrics["eval_loss_percent_change"],
+        },
+        "metrics": metrics,
+    }
+
+
+def save_optional_checkpoint(
+    *,
+    config: TinyFinetuneConfig,
+    model,
+    tokenizer,
+    metrics: dict[str, object],
+) -> Path | None:
+    if not config.save_checkpoint:
+        return None
+
+    run_name = "biomlp" if config.patch else "baseline"
+    checkpoint_path = (
+        Path(config.checkpoint_dir) / f"{run_name}_{metrics['timestamp']}"
+    )
+    metadata = build_checkpoint_metadata(config=config, metrics=metrics)
+    if config.patch:
+        return save_biomlp_checkpoint(
+            model=model,
+            tokenizer=tokenizer,
+            output_dir=checkpoint_path,
+            metadata=metadata,
+        )
+
+    return save_baseline_checkpoint(
+        model=model,
+        tokenizer=tokenizer,
+        output_dir=checkpoint_path,
+        metadata=metadata,
+    )
+
+
 def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Path]:
     if config.max_steps <= 0:
         raise ValueError("max_steps must be positive")
@@ -282,7 +359,14 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
 
     model = AutoModelForCausalLM.from_pretrained(config.model, **load_kwargs)
     if config.patch:
-        patch_smollm_mlp(model, layer_indexes=config.patch_layers, mode=config.mode)
+        patch_smollm_mlp(
+            model,
+            layer_indexes=config.patch_layers,
+            lambda_value=config.lambda_value,
+            p=config.p,
+            num_iterations=config.num_iterations,
+            mode=config.mode,
+        )
 
     model.to(device)
     model.train()
@@ -338,7 +422,16 @@ def run_tiny_finetune(config: TinyFinetuneConfig) -> tuple[dict[str, object], Pa
     run_name = "patched" if config.patch else "baseline"
     metrics_path = save_metrics(metrics, config.output_dir, run_name)
     print(f"metrics saved: {metrics_path}")
-    print("full model weights not saved")
+    checkpoint_path = save_optional_checkpoint(
+        config=config,
+        model=model,
+        tokenizer=tokenizer,
+        metrics=metrics,
+    )
+    if checkpoint_path is None:
+        print("full model weights not saved")
+    else:
+        print(f"checkpoint saved: {checkpoint_path}")
     return metrics, metrics_path
 
 

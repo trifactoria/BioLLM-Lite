@@ -34,6 +34,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--max-new-tokens", type=int, default=48)
+    parser.add_argument("--baseline-checkpoint", default=None)
+    parser.add_argument("--biomlp-checkpoint", default=None)
     parser.add_argument(
         "--device",
         default="auto",
@@ -92,9 +94,16 @@ class DemoModels:
         cache_dir: str | None,
         local_files_only: bool,
         device: str = "auto",
+        baseline_checkpoint: str | None = None,
+        biomlp_checkpoint: str | None = None,
     ) -> None:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        from biollm.checkpointing import (
+            load_biomlp_runtime_checkpoint,
+            read_checkpoint_config,
+        )
 
         self.torch = torch
         self.model_name = model_name
@@ -103,14 +112,47 @@ class DemoModels:
             "local_files_only": local_files_only,
         }
         self.device = self._choose_device(device)
-        self.tokenizer = AutoTokenizer.from_pretrained(model_name, **self.load_kwargs)
-        self.baseline_model = AutoModelForCausalLM.from_pretrained(
-            model_name,
-            **self.load_kwargs,
-        ).to(self.device)
+        self.baseline_source = "raw base model"
+        self.patched_source = "raw runtime patch"
+        if baseline_checkpoint:
+            checkpoint_config = read_checkpoint_config(baseline_checkpoint)
+            if checkpoint_config.get("checkpoint_type") != "baseline_hf":
+                raise ValueError("--baseline-checkpoint must point to a baseline_hf checkpoint")
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                baseline_checkpoint,
+                **self.load_kwargs,
+            )
+            self.baseline_model = AutoModelForCausalLM.from_pretrained(
+                baseline_checkpoint,
+                **self.load_kwargs,
+            ).to(self.device)
+            self.baseline_source = "fine-tuned baseline checkpoint"
+        else:
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                model_name,
+                **self.load_kwargs,
+            )
+            self.baseline_model = AutoModelForCausalLM.from_pretrained(
+                model_name,
+                **self.load_kwargs,
+            ).to(self.device)
         self.baseline_model.eval()
         self.patched_models = {}
         self.local_files_only = local_files_only
+        self.checkpoint_patched_model = None
+        self.checkpoint_patch_config = None
+        if biomlp_checkpoint:
+            model, checkpoint_tokenizer, checkpoint_config = load_biomlp_runtime_checkpoint(
+                biomlp_checkpoint,
+                **self.load_kwargs,
+                map_location=self.device,
+            )
+            self.checkpoint_patched_model = model.to(self.device)
+            self.checkpoint_patched_model.eval()
+            self.checkpoint_patch_config = checkpoint_config
+            self.patched_source = "fine-tuned BioMLP runtime checkpoint"
+            if baseline_checkpoint is None:
+                self.tokenizer = checkpoint_tokenizer
 
     def _choose_device(self, requested_device: str):
         if requested_device == "cpu":
@@ -129,6 +171,9 @@ class DemoModels:
         from transformers import AutoModelForCausalLM
 
         from biollm.patch_smollm import patch_smollm_mlp
+
+        if self.checkpoint_patched_model is not None:
+            return self.checkpoint_patched_model
 
         layer_indexes = parse_layer_indexes(layer_text)
         key = (mode, layer_indexes)
@@ -252,19 +297,28 @@ class DemoModels:
             patched = self.generate(patched_model, prompt, **generate_kwargs)
 
         baseline_metrics = format_generation_metrics(
-            label="Baseline",
+            label=f"Baseline ({self.baseline_source})",
             result=baseline,
             patch_mode="none",
             patch_layers="none",
         )
+        actual_patch_mode = patch_mode
+        actual_patch_layers = patch_layers
+        if self.checkpoint_patch_config is not None:
+            actual_patch_mode = str(self.checkpoint_patch_config["patch_mode"])
+            actual_patch_layers = ",".join(
+                str(index) for index in self.checkpoint_patch_config["patch_layers"]
+            )
         patched_metrics = format_generation_metrics(
-            label="BioMLP patched",
+            label=f"BioMLP patched ({self.patched_source})",
             result=patched,
-            patch_mode=patch_mode,
-            patch_layers=patch_layers,
+            patch_mode=actual_patch_mode,
+            patch_layers=actual_patch_layers,
         )
         metrics = (
             f"Model: {self.model_name}\n"
+            f"Baseline source: {self.baseline_source}\n"
+            f"BioMLP source: {self.patched_source}\n"
             f"Max new tokens: {max_new_tokens}\n"
             f"Repetition penalty: {repetition_penalty}\n"
             f"Sampling enabled: {do_sample}\n"
@@ -405,6 +459,8 @@ def main() -> None:
         cache_dir=args.cache_dir,
         local_files_only=args.local_files_only,
         device=args.device,
+        baseline_checkpoint=args.baseline_checkpoint,
+        biomlp_checkpoint=args.biomlp_checkpoint,
     )
     demo = build_demo(models, default_max_new_tokens=args.max_new_tokens)
     demo.launch(server_name=args.host, server_port=args.port)
