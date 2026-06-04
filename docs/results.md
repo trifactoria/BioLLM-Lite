@@ -31,24 +31,25 @@ Compared configurations:
 
 ## Ablation Table
 
-| Config | Mean Eval Delta | Std Eval Delta | Wins vs Baseline | Mean Advantage vs Baseline |
+| Config | Mean Eval Delta | Eval Loss Improvement | Wins vs Baseline | Extra Improvement vs Baseline |
 | --- | ---: | ---: | ---: | ---: |
-| baseline | -0.148900 | 0.006298 | 0 | 0.000000 |
-| identity | -0.148900 | 0.006298 | 0 | 0.000000 |
-| lambda_zero_pre_down_proj | -0.148900 | 0.006298 | 0 | 0.000000 |
-| post_mlp | -0.158829 | 0.002434 | 5 | -0.009928 |
-| pre_down_proj | -0.175202 | 0.003272 | 5 | -0.026302 |
+| Baseline | -0.148900 | 0.148900 | 0 | 0.000000 |
+| Identity Control | -0.148900 | 0.148900 | 0 | 0.000000 |
+| Lambda=0 Control | -0.148900 | 0.148900 | 0 | 0.000000 |
+| BioMLP After MLP | -0.158829 | 0.158829 | 5 | 0.009928 |
+| BioMLP Inside MLP | -0.175202 | 0.175202 | 5 | 0.026302 |
 
-Negative eval deltas are better because they mean held-out eval loss decreased
-after the tiny adaptation run.
+Loss is model surprise; lower loss is better. The raw eval delta is negative
+when loss drops after training. The charts below convert that into positive
+improvement, so taller bars are better.
 
 ## Charts
 
-![Ablation mean eval delta](assets/ablation_mean_eval_delta.png)
+![Eval loss improvement](assets/eval_loss_improvement.png)
 
-![Advantage vs baseline](assets/ablation_advantage_vs_baseline.png)
+![Advantage over baseline](assets/advantage_over_baseline.png)
 
-![Win count vs baseline](assets/ablation_win_count_vs_baseline.png)
+![Seed win rate](assets/seed_win_rate.png)
 
 ## Interpretation
 
@@ -61,7 +62,19 @@ result was `pre_down_proj`, which also won against baseline for all five seeds.
 This supports the working hypothesis that the internal MLP-channel insertion is
 the more meaningful BioMLP placement for this tiny experiment.
 
-## Limitations
+## What This Suggests
+
+In this tiny benchmark, the BioMLP Inside MLP patch produced the largest held-out
+loss improvement. The identity and Lambda=0 controls did not improve over the
+baseline, so the current result points to the active IBNN interaction as the
+useful part of the patch.
+
+The BioMLP After MLP patch also improved over baseline, but less than the
+inside-MLP insertion. That suggests placement matters: applying IBNN inside the
+expanded feed-forward channel appears more effective than applying it after the
+MLP has projected back to hidden size.
+
+## What This Does Not Prove Yet
 
 These results are early and intentionally small. The dataset is synthetic and
 tiny, the model is only trained for 50 steps, and no full fine-tuning or
@@ -70,6 +83,11 @@ signal, not as a general language modeling claim.
 
 The patched model is also a custom PyTorch runtime modification. It is not a
 standard Ollama, GGUF, or adapter artifact.
+
+This does not yet prove that BioMLP improves general language modeling, scales
+to larger datasets, survives longer training, or can be exported to standard
+inference runtimes. It is evidence that the current insertion is worth testing
+more seriously.
 
 ## Next Steps
 

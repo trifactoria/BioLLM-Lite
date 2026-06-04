@@ -11,6 +11,9 @@ Reference paper should be placed at:
 Current experiment results, interpretation, and generated charts are in
 `docs/results.md`.
 
+Plain-English takeaway: in the current tiny benchmark, BioMLP Inside MLP
+improved eval loss more than baseline and controls across 5/5 shuffled seeds.
+
 Regenerate result charts from the latest experiment outputs:
 
 ```bash

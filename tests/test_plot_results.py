@@ -4,8 +4,10 @@ import json
 
 from scripts.plot_results import (
     ablation_rows,
+    advantages_over_baseline,
     chart_labels,
     chart_values,
+    eval_loss_improvements,
     find_latest_file,
     load_latest_results,
 )
@@ -46,14 +48,18 @@ def test_ablation_chart_helpers_extract_labels_and_values() -> None:
             {
                 "config_name": "baseline",
                 "mean_eval_delta": -0.1,
+                "mean_advantage_vs_baseline": 0.0,
             },
             {
                 "config_name": "pre_down_proj",
                 "mean_eval_delta": -0.2,
+                "mean_advantage_vs_baseline": -0.1,
             },
         ]
     }
     rows = ablation_rows(ablation)
 
-    assert chart_labels(rows) == ["baseline", "pre_down_proj"]
+    assert chart_labels(rows) == ["Baseline", "BioMLP Inside MLP"]
     assert chart_values(rows, "mean_eval_delta") == [-0.1, -0.2]
+    assert eval_loss_improvements(rows) == [0.1, 0.2]
+    assert advantages_over_baseline(rows) == [-0.0, 0.1]

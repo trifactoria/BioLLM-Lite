@@ -11,6 +11,17 @@ MULTISEED_GLOB = "multiseed_summary_*.json"
 DEFAULT_ABLATION_DIR = Path("outputs/ablations")
 DEFAULT_MULTISEED_DIR = Path("outputs/multiseed")
 DEFAULT_ASSET_DIR = Path("docs/assets")
+DISPLAY_LABELS = {
+    "baseline": "Baseline",
+    "identity": "Identity Control",
+    "lambda_zero_pre_down_proj": "Lambda=0 Control",
+    "post_mlp": "BioMLP After MLP",
+    "pre_down_proj": "BioMLP Inside MLP",
+}
+PLOT_NOTE = (
+    "Eval loss drop after 50 tiny fine-tuning steps, "
+    "averaged across 5 shuffled seeds."
+)
 
 
 def find_latest_file(directory: Path, pattern: str) -> Path | None:
@@ -44,11 +55,88 @@ def ablation_rows(ablation: dict[str, object]) -> list[dict[str, object]]:
 
 
 def chart_labels(rows: list[dict[str, object]]) -> list[str]:
-    return [str(row["config_name"]) for row in rows]
+    return [
+        DISPLAY_LABELS.get(str(row["config_name"]), str(row["config_name"]))
+        for row in rows
+    ]
 
 
 def chart_values(rows: list[dict[str, object]], key: str) -> list[float]:
     return [float(row[key]) for row in rows]
+
+
+def eval_loss_improvements(rows: list[dict[str, object]]) -> list[float]:
+    return [-float(row["mean_eval_delta"]) for row in rows]
+
+
+def advantages_over_baseline(rows: list[dict[str, object]]) -> list[float]:
+    return [-float(row["mean_advantage_vs_baseline"]) for row in rows]
+
+
+def best_biomlp_index(rows: list[dict[str, object]], values: list[float]) -> int | None:
+    candidates = [
+        index
+        for index, row in enumerate(rows)
+        if str(row["config_name"]) in {"post_mlp", "pre_down_proj"}
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda index: values[index])
+
+
+def make_friendly_bar_chart(
+    *,
+    rows: list[dict[str, object]],
+    labels: list[str],
+    values: list[float],
+    title: str,
+    ylabel: str,
+    output_path: Path,
+    ylim_top: float | None = None,
+) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    bars = ax.bar(labels, values, color="#dbeafe", edgecolor="#1f2937", linewidth=0.8)
+    best_index = best_biomlp_index(rows, values)
+    if best_index is not None:
+        bars[best_index].set_hatch("///")
+        ax.annotate(
+            "Best BioMLP",
+            xy=(bars[best_index].get_x() + bars[best_index].get_width() / 2, values[best_index]),
+            xytext=(0, 12),
+            textcoords="offset points",
+            ha="center",
+            fontsize=9,
+            arrowprops={"arrowstyle": "->", "linewidth": 0.8},
+        )
+
+    ax.axhline(0.0, color="#333333", linewidth=0.8)
+    ax.set_title(f"{title}\nHigher is better.", pad=14)
+    ax.set_ylabel(ylabel)
+    ax.tick_params(axis="x", rotation=18)
+    ax.grid(axis="y", alpha=0.25)
+    if ylim_top is not None:
+        ax.set_ylim(top=ylim_top)
+    for bar, value in zip(bars, values, strict=True):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            value,
+            f"{value:.3f}" if abs(value) < 1 else f"{value:.0f}",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+        )
+    fig.text(0.5, 0.01, PLOT_NOTE, ha="center", fontsize=9, color="#4b5563")
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.savefig(output_path, dpi=180)
+    plt.close(fig)
+    return output_path
 
 
 def make_bar_chart(
@@ -89,29 +177,30 @@ def generate_charts(
     labels = chart_labels(rows)
 
     return [
-        make_bar_chart(
+        make_friendly_bar_chart(
+            rows=rows,
             labels=labels,
-            values=chart_values(rows, "mean_eval_delta"),
-            title="Ablation Mean Eval Loss Delta",
-            ylabel="Mean eval loss delta",
-            output_path=asset_dir / "ablation_mean_eval_delta.png",
-            color="#3b82f6",
+            values=eval_loss_improvements(rows),
+            title="Eval Loss Improvement",
+            ylabel="Eval loss improvement",
+            output_path=asset_dir / "eval_loss_improvement.png",
         ),
-        make_bar_chart(
+        make_friendly_bar_chart(
+            rows=rows,
             labels=labels,
-            values=chart_values(rows, "mean_advantage_vs_baseline"),
-            title="Mean Advantage vs Baseline",
-            ylabel="Delta minus baseline delta",
-            output_path=asset_dir / "ablation_advantage_vs_baseline.png",
-            color="#10b981",
+            values=advantages_over_baseline(rows),
+            title="Advantage Over Baseline",
+            ylabel="Extra improvement over baseline",
+            output_path=asset_dir / "advantage_over_baseline.png",
         ),
-        make_bar_chart(
+        make_friendly_bar_chart(
+            rows=rows,
             labels=labels,
             values=chart_values(rows, "win_count_vs_baseline"),
-            title="Win Count vs Baseline",
-            ylabel="Seeds won vs baseline",
-            output_path=asset_dir / "ablation_win_count_vs_baseline.png",
-            color="#f59e0b",
+            title="Seed Win Count",
+            ylabel="Seeds better than baseline",
+            output_path=asset_dir / "seed_win_rate.png",
+            ylim_top=max(chart_values(rows, "win_count_vs_baseline")) + 1,
         ),
     ]
 
