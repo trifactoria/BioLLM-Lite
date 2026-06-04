@@ -1,8 +1,0 @@
-torch
-transformers
-accelerate
-datasets
-pytest
-numpy
-matplotlib
-gradio

@@ -39,3 +39,4 @@ datasets/
 .idea/
 .vscode/
 *.swp
+biollm_lite.egg-info/
