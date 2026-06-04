@@ -135,6 +135,17 @@ Ablation controls:
 python experiments/ablation_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
+Paper-faithful robustness benchmark (input-noise degradation, lower is better):
+
+```bash
+python experiments/robustness_compare.py --local-files-only --cache-dir models/hf --eval-samples 32 --mode pre_act --neighbor-mode uniform --patch-layers 0
+python scripts/plot_robustness.py
+```
+
+`--mode pre_act` inserts IBNN on the gate pre-activation and `--neighbor-mode
+uniform` uses the paper's all-units interaction. Use `--patch-layers all` to
+patch every decoder layer.
+
 ## Limitations
 
 This is an experimental PyTorch runtime patch. The current evidence is from a

@@ -142,13 +142,34 @@ def test_bio_mlp_wrapper_invalid_mode_raises_value_error() -> None:
 
 
 def test_bio_mlp_wrapper_pre_down_proj_requires_llama_style_mlp() -> None:
-    with pytest.raises(ValueError, match="pre_down_proj mode requires"):
+    with pytest.raises(ValueError, match="gated MLP modes"):
         BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="pre_down_proj")
 
 
 def test_bio_mlp_wrapper_lambda_zero_requires_llama_style_mlp() -> None:
-    with pytest.raises(ValueError, match="pre_down_proj mode requires"):
+    with pytest.raises(ValueError, match="gated MLP modes"):
         BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="lambda_zero")
+
+
+def test_bio_mlp_wrapper_pre_act_preserves_shape() -> None:
+    wrapper = BioMLPWrapper(
+        FakeLlamaMLP(hidden_dim=8, intermediate_dim=16),
+        hidden_dim=8,
+        mode="pre_act",
+        neighbor_mode="uniform",
+    )
+    x = torch.randn(2, 3, 8)
+
+    y = wrapper(x)
+
+    assert y.shape == x.shape
+    assert wrapper.ibnn.hidden_dim == 16
+    assert wrapper.ibnn.neighbor_mode == "uniform"
+
+
+def test_bio_mlp_wrapper_pre_act_requires_llama_style_mlp() -> None:
+    with pytest.raises(ValueError, match="gated MLP modes"):
+        BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="pre_act")
 
 
 def test_patch_smollm_mlp_wraps_only_selected_layers() -> None:
@@ -191,6 +212,14 @@ def test_patched_fake_llama_style_model_pre_down_proj_forward_pass() -> None:
     assert y.shape == x.shape
     assert get_patched_layer_indexes(model) == [0]
     assert model.model.layers[0].mlp.ibnn.hidden_dim == 16
+
+
+def test_patch_smollm_mlp_all_patches_every_layer() -> None:
+    model = FakeSmolLM(num_layers=4, hidden_dim=8)
+
+    patch_smollm_mlp(model, layer_indexes="all", mode="post_mlp")
+
+    assert get_patched_layer_indexes(model) == [0, 1, 2, 3]
 
 
 def test_patch_smollm_mlp_invalid_mode_raises_value_error() -> None:

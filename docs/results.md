@@ -9,6 +9,25 @@ model and with wrapper-only controls.
 The key question is whether any gain comes from the IBNN implicit interaction,
 not merely from wrapping an MLP or changing the execution path.
 
+## Three Separate Benchmarks
+
+This document reports three different experiments. They answer different
+questions and must not be conflated:
+
+1. **Toy adaptation benchmark** (`ablation_compare.py`): hand-built prompts,
+   fixed held-out eval set, measures final eval loss after a few tiny
+   fine-tuning steps. Useful for clean ablation controls, weak as evidence.
+2. **TinyStories learning-curve benchmark** (`compare_learning_curves.py`): a
+   small slice of a public dataset, tracks held-out eval loss over training.
+   The stronger of the two adaptation benchmarks.
+3. **Paper-faithful robustness benchmark** (`robustness_compare.py`): measures
+   how much eval loss degrades under controlled input-embedding noise. This is
+   the property the IBNN paper actually claims to improve.
+
+Benchmarks 1 and 2 test *adaptation quality* (which the paper does **not** claim
+for a pretrained-and-converted model). Benchmark 3 tests *robustness* (which the
+paper does claim). Keep them distinct when reading the results below.
+
 ## How To Read These Numbers
 
 There are two different metrics in this document, and they do not agree:
@@ -144,6 +163,57 @@ On the **primary** metric BioMLP was **slightly worse** on final eval loss by
 dropped slightly more, so it can look better on the delta metric while being
 worse on the loss that matters. This is a single seed at tiny scale and the gap
 is within noise; the honest reading is "no improvement, slightly worse."
+
+## Paper-Faithful Robustness Benchmark
+
+The two benchmarks above test *adaptation quality*. The IBNN paper (Mohedano et
+al., `docs/updating-standard-neuron-model.pdf`) does not claim that bolting a
+fixed-weight IBNN onto a pretrained model lowers its loss; its "second mode"
+(convert a trained network to IBNN without retraining) is pitched for
+**robustness to input perturbations**. This benchmark tests that claim instead.
+
+It also uses the more paper-faithful insertion added in this milestone:
+
+- `mode=pre_act`: IBNN solves `z = y - lambda * B(z)` on the gate **pre**-activation
+  `y = gate_proj(x)`, then `act_fn` is applied — matching `v = phi(z)` in the
+  paper. (The older `pre_down_proj` applies IBNN *after* the activation, on the
+  GLU product, which does not correspond to the paper's neuron.)
+- `neighbor_mode=uniform`: `B_i = mean_k tanh(p (z_k - z_i))` over all units, the
+  paper's uniform interaction, instead of the cheap 2-neighbor ring.
+
+Run:
+
+```bash
+python experiments/robustness_compare.py --local-files-only --cache-dir models/hf \
+  --eval-samples 32 --mode pre_act --neighbor-mode uniform --patch-layers 0
+python scripts/plot_robustness.py
+```
+
+The metric is **degradation = noisy eval loss − clean eval loss** under Gaussian
+embedding noise (default `noise_std=0.1`, i.e. 10% of the embedding standard
+deviation). Both models see identical noise. Lower degradation is better.
+
+![Clean vs noisy eval loss](assets/robustness_clean_vs_noisy.png)
+
+![Degradation under input noise](assets/robustness_degradation.png)
+
+### Latest Robustness Result
+
+Single layer patched (`pre_act`, `uniform`, layer 0 of 30), 32 TinyStories eval
+samples, `noise_std=0.1`:
+
+| Model | Clean Loss | Noisy Loss | Degradation |
+| --- | ---: | ---: | ---: |
+| Baseline | 2.103790 | 2.105103 | 0.001313 |
+| BioMLP (`pre_act` + `uniform`) | 2.114504 | 2.116345 | 0.001841 |
+
+Degradation advantage vs baseline: **−0.000528** (negative means BioMLP degraded
+slightly *more*). At this dose — one patched MLP out of 30 layers, small noise —
+there is **no robustness benefit**, and the absolute degradation is tiny for both
+models. This is an honest null result and is expected: the paper's robustness
+bound compounds across *all* layers, so a single-layer patch is a homeopathic
+dose. The benchmark and the faithful insertion now exist; scaling the patch to
+more layers and larger noise is the next thing to test.
 
 ## What This Suggests
 
