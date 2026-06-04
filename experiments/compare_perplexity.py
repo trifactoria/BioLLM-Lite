@@ -1,0 +1,92 @@
+"""Compare baseline and IBNN-patched causal LM perplexity on a tiny sample."""
+
+from __future__ import annotations
+
+import argparse
+import math
+
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from biollm.patch_smollm import get_patched_layer_indexes, patch_smollm_mlp
+
+
+DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
+TEXT_SAMPLE = (
+    "Biological neurons inspire simple computational experiments. "
+    "A small language model can be patched without training to test whether "
+    "a shape-preserving transformation changes next-token likelihoods."
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help=f"Hugging Face model id to load. Defaults to {DEFAULT_MODEL!r}.",
+    )
+    parser.add_argument(
+        "--patch-layers",
+        default="0",
+        help='Comma-separated layer indexes to patch. Defaults to "0".',
+    )
+    return parser.parse_args()
+
+
+def parse_layer_indexes(value: str) -> tuple[int, ...]:
+    indexes = tuple(int(part.strip()) for part in value.split(",") if part.strip())
+    if not indexes:
+        raise ValueError("--patch-layers must include at least one layer index")
+    return indexes
+
+
+def choose_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def causal_lm_loss(model, tokenizer, text: str, device: torch.device) -> float:
+    inputs = tokenizer(text, return_tensors="pt")
+    inputs = {name: tensor.to(device) for name, tensor in inputs.items()}
+
+    with torch.no_grad():
+        outputs = model(**inputs, labels=inputs["input_ids"])
+
+    return float(outputs.loss.detach().cpu())
+
+
+def main() -> None:
+    args = parse_args()
+    patch_layers = parse_layer_indexes(args.patch_layers)
+    device = choose_device()
+
+    tokenizer = AutoTokenizer.from_pretrained(args.model)
+
+    baseline_model = AutoModelForCausalLM.from_pretrained(args.model).to(device)
+    baseline_model.eval()
+
+    patched_model = AutoModelForCausalLM.from_pretrained(args.model)
+    patch_smollm_mlp(patched_model, layer_indexes=patch_layers)
+    print(f"Patched MLP layers: {get_patched_layer_indexes(patched_model)}")
+    patched_model.to(device)
+    patched_model.eval()
+
+    baseline_loss = causal_lm_loss(baseline_model, tokenizer, TEXT_SAMPLE, device)
+    patched_loss = causal_lm_loss(patched_model, tokenizer, TEXT_SAMPLE, device)
+
+    baseline_perplexity = math.exp(baseline_loss)
+    patched_perplexity = math.exp(patched_loss)
+
+    print(f"baseline loss: {baseline_loss:.6f}")
+    print(f"baseline perplexity: {baseline_perplexity:.6f}")
+    print(f"patched loss: {patched_loss:.6f}")
+    print(f"patched perplexity: {patched_perplexity:.6f}")
+    print(f"delta: {patched_perplexity - baseline_perplexity:.6f}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: biollm-lite
+Version: 0.1.0
+Summary: Experimental BioNeuron/IBNN layers for tiny transformer language models.
+Requires-Python: >=3.11
+Requires-Dist: torch
+Requires-Dist: transformers
+Requires-Dist: accelerate
+Requires-Dist: datasets
+Requires-Dist: pytest
+Requires-Dist: numpy

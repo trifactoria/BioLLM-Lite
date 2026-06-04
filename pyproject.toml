@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biollm-lite"
+version = "0.1.0"
+description = "Experimental BioNeuron/IBNN layers for tiny transformer language models."
+requires-python = ">=3.11"
+dependencies = [
+  "torch",
+  "transformers",
+  "accelerate",
+  "datasets",
+  "pytest",
+  "numpy",
+]
+
+[tool.setuptools.packages.find]
+include = ["biollm*"]
+exclude = ["experiments*", "tests*", "docs*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtualenv
+.venv/
+venv/
+env/
+
+# Env/secrets
+.env
+.env.*
+
+# Model/data artifacts
+models/
+checkpoints/
+runs/
+outputs/
+wandb/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+
+# Hugging Face / datasets cache if created locally
+.cache/
+huggingface/
+datasets/
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
