@@ -60,6 +60,10 @@ deterministic training-set shuffling. The eval set stays fixed and unshuffled,
 while `--shuffle-train` and `--train-repeat` control the repeated training
 sequence used by each seed.
 
+Milestone 9 added ablation controls. `identity` tests wrapper-only overhead,
+`lambda_zero` tests the pre-`down_proj` insertion with IBNN disabled, and the
+active BioMLP modes remain `post_mlp` and `pre_down_proj`.
+
 ## Model Cache
 
 Hugging Face model weights can be downloaded by `transformers` into the default
@@ -110,6 +114,12 @@ Run the multi-seed repeatability check:
 ```bash
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
+```
+
+Run the ablation comparison:
+
+```bash
+python experiments/ablation_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
 The metadata script does not save full model weights. The current patch uses a
@@ -163,6 +173,7 @@ python experiments/run_tiny_comparison.py --local-files-only --cache-dir models/
 python experiments/sweep_tiny.py --local-files-only --cache-dir models/hf --max-steps 25
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
+python experiments/ablation_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
 Interpret tiny fine-tuning results with `eval_loss_delta` first. Negative
@@ -170,7 +181,8 @@ values mean the fixed held-out eval loss improved after the tiny adaptation run.
 Training loss can move noisily step to step because each step may use a
 different short example. For multi-seed runs, compare the mean eval deltas and
 the win count rather than a single seed. Use deterministic unshuffled runs for
-sanity checks, and shuffled multi-seed runs for repeatability checks.
+sanity checks, and shuffled multi-seed runs for repeatability checks. Use the
+ablation comparison to separate wrapper effects from the IBNN interaction.
 
 Current constraints: no full training, no direct Ollama export, no
 quantization, and no full-model surgery. By default only layer `0` is patched.

@@ -9,7 +9,11 @@ from pathlib import Path
 
 from transformers import AutoModelForCausalLM
 
-from biollm.patch_smollm import get_patched_layer_indexes, patch_smollm_mlp
+from biollm.patch_smollm import (
+    PATCH_MODE_CHOICES,
+    get_patched_layer_indexes,
+    patch_smollm_mlp,
+)
 
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
@@ -30,7 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         default="post_mlp",
-        choices=("post_mlp", "pre_down_proj"),
+        choices=PATCH_MODE_CHOICES,
         help="BioMLP patch mode.",
     )
     parser.add_argument(

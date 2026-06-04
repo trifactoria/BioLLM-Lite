@@ -7,7 +7,11 @@ import argparse
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from biollm.patch_smollm import get_patched_layer_indexes, patch_smollm_mlp
+from biollm.patch_smollm import (
+    PATCH_MODE_CHOICES,
+    get_patched_layer_indexes,
+    patch_smollm_mlp,
+)
 
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
@@ -43,7 +47,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         default="post_mlp",
-        choices=("post_mlp", "pre_down_proj"),
+        choices=PATCH_MODE_CHOICES,
         help="BioMLP patch mode to use when --patch is set.",
     )
     parser.add_argument(

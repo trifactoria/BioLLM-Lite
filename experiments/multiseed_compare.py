@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from experiments.tiny_finetune import (
     DEFAULT_MODEL,
+    PATCH_MODE_CHOICES,
     TinyFinetuneConfig,
     parse_layer_indexes,
     run_tiny_finetune,
@@ -47,7 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         default="pre_down_proj",
-        choices=("post_mlp", "pre_down_proj"),
+        choices=PATCH_MODE_CHOICES,
     )
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--output-dir", default="outputs/multiseed")

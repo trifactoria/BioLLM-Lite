@@ -13,7 +13,7 @@ import torch
 from torch.optim import AdamW
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from biollm.patch_smollm import patch_smollm_mlp
+from biollm.patch_smollm import PATCH_MODE_CHOICES, patch_smollm_mlp
 
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
@@ -84,7 +84,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         default="pre_down_proj",
-        choices=("post_mlp", "pre_down_proj"),
+        choices=PATCH_MODE_CHOICES,
     )
     parser.add_argument("--max-steps", type=int, default=20)
     parser.add_argument("--learning-rate", type=float, default=1e-5)

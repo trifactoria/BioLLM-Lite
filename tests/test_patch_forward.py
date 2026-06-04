@@ -110,6 +110,32 @@ def test_bio_mlp_wrapper_pre_down_proj_preserves_shape() -> None:
     assert wrapper.ibnn.hidden_dim == 16
 
 
+def test_bio_mlp_wrapper_identity_calls_original_unchanged() -> None:
+    original_mlp = CountingMLP(hidden_dim=8)
+    wrapper = BioMLPWrapper(original_mlp, hidden_dim=8, mode="identity")
+    x = torch.randn(2, 3, 8)
+
+    y = wrapper(x)
+    expected = original_mlp.proj(x)
+
+    assert torch.allclose(y, expected)
+    assert original_mlp.calls == 1
+    assert wrapper.ibnn is None
+
+
+def test_bio_mlp_wrapper_lambda_zero_uses_pre_down_proj_identity_ibnn() -> None:
+    original_mlp = FakeLlamaMLP(hidden_dim=8, intermediate_dim=16)
+    wrapper = BioMLPWrapper(original_mlp, hidden_dim=8, mode="lambda_zero")
+    x = torch.randn(2, 3, 8)
+
+    y = wrapper(x)
+    expected = original_mlp(x)
+
+    assert torch.allclose(y, expected)
+    assert wrapper.ibnn.hidden_dim == 16
+    assert wrapper.ibnn.lambda_value == 0.0
+
+
 def test_bio_mlp_wrapper_invalid_mode_raises_value_error() -> None:
     with pytest.raises(ValueError, match="mode must be one of"):
         BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="unknown")
@@ -118,6 +144,11 @@ def test_bio_mlp_wrapper_invalid_mode_raises_value_error() -> None:
 def test_bio_mlp_wrapper_pre_down_proj_requires_llama_style_mlp() -> None:
     with pytest.raises(ValueError, match="pre_down_proj mode requires"):
         BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="pre_down_proj")
+
+
+def test_bio_mlp_wrapper_lambda_zero_requires_llama_style_mlp() -> None:
+    with pytest.raises(ValueError, match="pre_down_proj mode requires"):
+        BioMLPWrapper(CountingMLP(hidden_dim=8), hidden_dim=8, mode="lambda_zero")
 
 
 def test_patch_smollm_mlp_wraps_only_selected_layers() -> None:

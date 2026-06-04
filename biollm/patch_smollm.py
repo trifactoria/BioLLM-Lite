@@ -9,7 +9,8 @@ from torch import nn
 from biollm.ibnn import IBNNLayer
 
 
-VALID_PATCH_MODES = {"post_mlp", "pre_down_proj"}
+PATCH_MODE_CHOICES = ("identity", "lambda_zero", "post_mlp", "pre_down_proj")
+VALID_PATCH_MODES = set(PATCH_MODE_CHOICES)
 
 
 class BioMLPWrapper(nn.Module):
@@ -32,19 +33,26 @@ class BioMLPWrapper(nn.Module):
         self.original_mlp = original_mlp
         self.mode = mode
         ibnn_hidden_dim = hidden_dim
-        if mode == "pre_down_proj":
+        if mode in {"lambda_zero", "pre_down_proj"}:
             self._validate_pre_down_proj_mlp(original_mlp)
             ibnn_hidden_dim = self._infer_intermediate_dim(original_mlp)
 
-        self.ibnn = IBNNLayer(
-            hidden_dim=ibnn_hidden_dim,
-            lambda_value=lambda_value,
-            p=p,
-            num_iterations=num_iterations,
-        )
+        if mode == "identity":
+            self.ibnn = None
+        else:
+            if mode == "lambda_zero":
+                lambda_value = 0.0
+            self.ibnn = IBNNLayer(
+                hidden_dim=ibnn_hidden_dim,
+                lambda_value=lambda_value,
+                p=p,
+                num_iterations=num_iterations,
+            )
 
     def forward(self, hidden_states, *args, **kwargs):
-        if self.mode == "pre_down_proj":
+        if self.mode == "identity":
+            return self.original_mlp(hidden_states, *args, **kwargs)
+        if self.mode in {"lambda_zero", "pre_down_proj"}:
             return self._forward_pre_down_proj(hidden_states)
 
         output = self.original_mlp(hidden_states, *args, **kwargs)
@@ -56,6 +64,8 @@ class BioMLPWrapper(nn.Module):
         original_mlp = self.original_mlp
         gate = original_mlp.act_fn(original_mlp.gate_proj(hidden_states))
         up = original_mlp.up_proj(hidden_states)
+        if self.ibnn is None:
+            raise RuntimeError("pre_down_proj mode requires an IBNN layer")
         hidden = self.ibnn(gate * up)
         return original_mlp.down_proj(hidden)
 

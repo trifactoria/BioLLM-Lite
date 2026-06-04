@@ -10,6 +10,7 @@ from experiments.multiseed_compare import (
     calculate_win_count,
     parse_seeds,
 )
+from experiments.ablation_compare import summarize_ablation
 from experiments.sweep_tiny import build_summary_row, write_sweep_summary
 from experiments.tiny_finetune import (
     TinyFinetuneConfig,
@@ -193,3 +194,16 @@ def test_multiseed_aggregation_math_and_win_count() -> None:
     assert summary["patched_minus_baseline_mean_delta"] == pytest.approx(-0.0833333333)
     assert summary["win_count"] == 2
     assert summary["total_seeds"] == 3
+
+
+def test_ablation_summary_compares_against_baseline() -> None:
+    row = summarize_ablation(
+        config_name="pre_down_proj",
+        eval_deltas=[-0.2, -0.1, -0.4],
+        baseline_eval_deltas=[-0.1, -0.2, -0.3],
+    )
+
+    assert row["config_name"] == "pre_down_proj"
+    assert row["mean_eval_delta"] == pytest.approx(-0.2333333333)
+    assert row["win_count_vs_baseline"] == 2
+    assert row["mean_advantage_vs_baseline"] == pytest.approx(-0.0333333333)
