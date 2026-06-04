@@ -1,27 +1,37 @@
 # BioLLM Lite
 
-Experimental BioMLP/IBNN patches for tiny transformer language models.
+**Research prototype / reproduction-style experiment.** BioLLM Lite is a small,
+honest attempt to reproduce the implicit-bias neuron (IBNN) of Mohedano et al.,
+*Updating the standard neuron model in artificial neural networks*
+(`docs/updating-standard-neuron-model.pdf`), inside a tiny pretrained transformer
+(SmolLM2-135M). It patches selected MLP layers at runtime with a differentiable
+fixed-point IBNN transformation and benchmarks the effect. It is a study, not a
+product, and not a claim that BioMLP is a better language model.
 
-BioLLM Lite patches selected SmolLM2 MLP layers at runtime and tests whether an
-IBNN-style transformation helps tiny local adaptation. This is an exploratory
-project: so far the patch has **not** shown a reliable improvement on the metric
-that matters (final held-out eval loss), and the earlier "wins" turned out to be
-an artifact of a biased delta metric. See `docs/results.md` for the honest
-breakdown.
+**Results are mixed, and reported as such:**
+
+- *Adaptation quality:* neutral-to-slightly-worse. On final held-out eval loss
+  the patch does not beat the baseline (TinyStories: ~+0.007 worse). An earlier
+  "5/5 seed wins" claim was an artifact of a biased delta metric and has been
+  corrected.
+- *Robustness:* a small, **paper-aligned positive signal**. With the
+  paper-faithful all-layer `pre_act` + `uniform` patch, the model degrades less
+  than the baseline under input-embedding noise, and the advantage grows with
+  noise (+0.0072 at `noise_std=0.3`, +0.0101 at `0.5`). This is the property the
+  paper actually claims, but the effect is small and single-seed.
+
+See `docs/results.md` for the full, honest breakdown.
 
 ## Results
 
 Current experiment results, interpretation, and generated charts are in
 `docs/results.md`.
 
-Plain-English takeaway: when scored on **final** held-out eval loss (the metric
-that matters), the BioMLP patch does not currently beat the baseline. On the toy
-ablation the `pre_down_proj` mode is actually slightly worse, and on the
-TinyStories learning-curve benchmark BioMLP was worse by about +0.007. The "5/5
-seed wins" reported earlier were measured on eval-loss *delta* (how far loss
-dropped from each run's own start); because the patch raises the starting loss,
-a bigger drop there does not mean a lower final loss. Only `post_mlp` shows a
-small (~0.01), not-yet-significant edge on final loss in the toy ablation.
+Plain-English takeaway: BioMLP is **not** a better adapter here — on final
+held-out eval loss it is neutral-to-slightly-worse, and the only meaningful
+positive is a small **robustness** edge under input noise with the all-layer
+paper-faithful patch. Treat that as a promising-but-unconfirmed signal that needs
+more seeds and models, not as evidence that BioMLP wins.
 
 Regenerate result charts:
 

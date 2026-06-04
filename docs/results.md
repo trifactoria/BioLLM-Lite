@@ -197,23 +197,52 @@ deviation). Both models see identical noise. Lower degradation is better.
 
 ![Degradation under input noise](assets/robustness_degradation.png)
 
-### Latest Robustness Result
+### Reading The Metric
 
-Single layer patched (`pre_act`, `uniform`, layer 0 of 30), 32 TinyStories eval
-samples, `noise_std=0.1`:
+- **Degradation = noisy eval loss − clean eval loss.** It is how much a model's
+  held-out loss gets worse when the input embeddings are perturbed. Lower is
+  better (a perfectly robust model would have degradation 0).
+- **Advantage = baseline degradation − patched degradation.** A **positive**
+  advantage means the patched model degraded *less* than the baseline, i.e. it
+  was more robust to the same noise. Clean loss is reported too, because the
+  patch raises clean loss slightly; degradation isolates the robustness effect
+  from that offset.
+
+### Latest Robustness Results
+
+All decoder layers patched (`--patch-layers all`, `pre_act`, `uniform`), 32
+TinyStories eval samples. The same noise is applied to both models.
+
+**`noise_std = 0.3`**
 
 | Model | Clean Loss | Noisy Loss | Degradation |
 | --- | ---: | ---: | ---: |
-| Baseline | 2.103790 | 2.105103 | 0.001313 |
-| BioMLP (`pre_act` + `uniform`) | 2.114504 | 2.116345 | 0.001841 |
+| Baseline | 2.103790 | 2.168576 | 0.064787 |
+| BioMLP (`pre_act` + `uniform`, all layers) | 2.122532 | 2.180128 | **0.057595** |
 
-Degradation advantage vs baseline: **−0.000528** (negative means BioMLP degraded
-slightly *more*). At this dose — one patched MLP out of 30 layers, small noise —
-there is **no robustness benefit**, and the absolute degradation is tiny for both
-models. This is an honest null result and is expected: the paper's robustness
-bound compounds across *all* layers, so a single-layer patch is a homeopathic
-dose. The benchmark and the faithful insertion now exist; scaling the patch to
-more layers and larger noise is the next thing to test.
+Degradation advantage vs baseline: **+0.007191** (BioMLP degraded less).
+
+**`noise_std = 0.5`**
+
+| Model | Clean Loss | Noisy Loss | Degradation |
+| --- | ---: | ---: | ---: |
+| Baseline | 2.103790 | 2.356596 | 0.252806 |
+| BioMLP (`pre_act` + `uniform`, all layers) | 2.122532 | 2.365286 | **0.242754** |
+
+Degradation advantage vs baseline: **+0.010053** (BioMLP degraded less).
+
+When the patch is applied to **all** layers, the patched model degrades slightly
+less than the baseline under noise, and the gap grows with the noise level
+(+0.0072 at 0.3, +0.0101 at 0.5). This is the direction the IBNN paper predicts
+for robustness, and it is the most paper-aligned positive signal in this repo.
+
+It is also **small** and **preliminary**: single seed, one 135M model, synthetic
+Gaussian embedding noise, and the patch raises clean loss by ~0.02, so it is not
+a free win. For contrast, a single-layer patch at `noise_std=0.1` showed no
+benefit (advantage −0.000528) — consistent with the paper's robustness bound
+compounding across layers, so the all-layer dose is what matters. The effect
+needs more seeds, more models, and real perturbation tests before it can be
+called a result; see "Next research steps."
 
 ## What This Suggests
 
@@ -222,10 +251,18 @@ Read honestly on final eval loss, the current evidence does **not** show that th
 it is the worst active config, and on the TinyStories run it is slightly worse
 than baseline. The previously reported "wins" were delta-metric artifacts.
 
-The one mildly positive signal is `post_mlp` (IBNN applied after the MLP), which
-reached a ~0.01 lower final loss across five toy seeds. That is small, untested
-on the dataset benchmark, and not yet significant — it is a hint about placement,
-not a result.
+There are two mild positive signals, both small and unconfirmed:
+
+- On the toy ablation, `post_mlp` (IBNN after the MLP) reached a ~0.01 lower
+  final loss across five seeds — a hint about placement, not a result.
+- On the robustness benchmark, the all-layer paper-faithful patch degraded less
+  than baseline under embedding noise, with the advantage growing as noise grew
+  (+0.0072 at `noise_std=0.3`, +0.0101 at `0.5`). This is the most paper-aligned
+  positive signal here, because robustness is what the paper actually claims.
+
+Neither signal is strong enough to say BioMLP is better. The honest summary is:
+adaptation quality is neutral-to-slightly-worse, and robustness shows a small,
+consistent, paper-aligned edge that needs replication.
 
 ## What This Does Not Prove Yet
 
@@ -242,11 +279,37 @@ to larger datasets, survives longer training, or can be exported to standard
 inference runtimes. It is evidence that the current insertion is worth testing
 more seriously.
 
-## Next Steps
+## What This Project Demonstrates
 
-- Repeat the ablation with more seeds and longer but still laptop-safe runs.
-- Add a small real text dataset while keeping a fixed held-out eval split.
-- Track confidence intervals for eval deltas.
-- Explore whether the effect survives adapter training or bake-back into normal
-  architecture-compatible weights.
-- Keep export work separate from runtime patch experiments.
+Independent of whether BioMLP "wins", this repo is a worked example of:
+
+- **PyTorch model surgery**: an implicit fixed-point IBNN layer
+  (`z = y − λ·B(z)`) built from scratch, differentiable, with no trainable
+  parameters and a memory-bounded uniform interaction.
+- **Hugging Face transformer patching**: swapping a live SmolLM2 MLP for a
+  wrapper at runtime, in multiple placements, with clean patch/unpatch and
+  checkpoint save/load.
+- **Controlled ablations**: identity and `lambda_zero` controls that match the
+  baseline bit-for-bit, isolating the IBNN interaction from wrapper overhead.
+- **Dataset benchmarking**: a held-out TinyStories learning-curve harness with a
+  clean train/eval split.
+- **Robustness benchmarking**: a paper-faithful input-noise degradation test
+  with shared noise across models.
+- **Honest reporting**: catching and correcting a biased delta metric, and
+  reporting neutral and negative results rather than only the flattering ones.
+
+## Next Research Steps
+
+- **Multi-seed robustness**: repeat the all-layer noise sweep across several
+  seeds and report mean ± std / confidence intervals, to confirm the small edge
+  is real and not single-seed luck.
+- **Larger models**: test whether the robustness signal holds on bigger SmolLM2
+  / other Llama-style checkpoints.
+- **Real perturbations**: replace synthetic Gaussian embedding noise with
+  token-level typo/swap perturbations and gradient-based adversarial attacks
+  (the paper's PGD/Pixle-style tests).
+- **From-scratch training**: train a small IBNN model from scratch with SGD (the
+  paper's primary mode) instead of patching a pretrained model, and compare
+  sample efficiency and memorization.
+- **Hyperparameter sweep**: scan `lambda`, `p`, `num_iterations`, and placement
+  to map where (if anywhere) the patch helps without hurting clean loss.
