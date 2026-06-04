@@ -12,3 +12,6 @@ biollm_lite.egg-info/requires.txt
 biollm_lite.egg-info/top_level.txt
 tests/test_ibnn_shape.py
 tests/test_patch_forward.py
+tests/test_plot_results.py
+tests/test_save_patched_metadata.py
+tests/test_tiny_finetune.py

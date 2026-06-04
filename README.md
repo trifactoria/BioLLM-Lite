@@ -6,6 +6,17 @@ Reference paper should be placed at:
 
 `docs/updating-standard-neuron-model.pdf`
 
+## Results
+
+Current experiment results, interpretation, and generated charts are in
+`docs/results.md`.
+
+Regenerate result charts from the latest experiment outputs:
+
+```bash
+python scripts/plot_results.py
+```
+
 ## Milestones
 
 Milestone 1 implemented `IBNNLayer` in PyTorch. The layer preserves tensor
@@ -122,6 +133,12 @@ Run the ablation comparison:
 python experiments/ablation_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 ```
 
+Generate GitHub-ready result charts:
+
+```bash
+python scripts/plot_results.py
+```
+
 The metadata script does not save full model weights. The current patch uses a
 custom PyTorch runtime wrapper, so direct Ollama export is deferred until there
 is an adapter, bake-back, or custom-runtime strategy. See
@@ -174,6 +191,7 @@ python experiments/sweep_tiny.py --local-files-only --cache-dir models/hf --max-
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 25 --seeds 1,2,3,4,5
 python experiments/multiseed_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
 python experiments/ablation_compare.py --local-files-only --cache-dir models/hf --max-steps 50 --seeds 1,2,3,4,5 --shuffle-train --train-repeat 3
+python scripts/plot_results.py
 ```
 
 Interpret tiny fine-tuning results with `eval_loss_delta` first. Negative

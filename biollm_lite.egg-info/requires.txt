@@ -4,3 +4,4 @@ accelerate
 datasets
 pytest
 numpy
+matplotlib

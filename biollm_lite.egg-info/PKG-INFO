@@ -9,3 +9,4 @@ Requires-Dist: accelerate
 Requires-Dist: datasets
 Requires-Dist: pytest
 Requires-Dist: numpy
+Requires-Dist: matplotlib
